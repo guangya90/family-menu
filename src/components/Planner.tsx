@@ -143,7 +143,7 @@ export default function Planner({
   }
 
   return (
-    <div className="mx-auto w-full max-w-3xl px-4 pb-40 pt-4 sm:px-6 sm:pb-28">
+    <div className="mx-auto w-full max-w-3xl px-4 pb-40 pt-4 sm:px-6 sm:pb-28 lg:max-w-5xl">
       {/* 顶部：日期 + 日历入口 */}
       <header className="mb-3">
         <div className="flex items-end justify-between">
@@ -209,7 +209,7 @@ export default function Planner({
           ))}
         </div>
       ) : (
-        <div className="animate-rise space-y-3">
+        <div className="animate-rise grid gap-3 lg:grid-cols-3">
           {CATS.map((cat) => (
             <MealCard
               key={cat}
@@ -228,7 +228,7 @@ export default function Planner({
 
       {/* 底部操作条（坐在导航之上） */}
       <div className="fixed inset-x-0 bottom-[57px] z-30 border-t border-line bg-cream/95 backdrop-blur-md">
-        <div className="mx-auto flex w-full max-w-3xl items-center gap-2 px-4 py-3 sm:px-6">
+        <div className="mx-auto flex w-full max-w-3xl items-center gap-2 px-4 py-3 sm:px-6 lg:max-w-5xl">
           <div className="min-w-0 flex-1">
             <div className="truncate text-xs text-ink-soft">
               {total > 0 ? `已选 ${total} 道` : "还没选菜"}

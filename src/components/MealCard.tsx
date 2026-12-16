@@ -31,7 +31,7 @@ export default function MealCard({
 
   return (
     <section
-      className={`rounded-2xl border bg-paper/85 p-4 shadow-[0_1px_12px_-8px_rgba(80,60,40,0.25)] backdrop-blur transition sm:p-5 ${
+      className={`flex h-full flex-col rounded-2xl border bg-paper/85 p-4 shadow-[0_1px_12px_-8px_rgba(80,60,40,0.25)] backdrop-blur transition sm:p-5 ${
         empty ? "border-line" : "border-clay/25"
       }`}
     >
@@ -56,12 +56,12 @@ export default function MealCard({
       {empty ? (
         <button
           onClick={onOpenPicker}
-          className="w-full rounded-xl border border-dashed border-line py-6 text-sm text-ink-soft/60 transition hover:border-clay/30 hover:text-clay/70"
+          className="w-full flex-1 rounded-xl border border-dashed border-line py-6 text-sm text-ink-soft/60 transition hover:border-clay/30 hover:text-clay/70 lg:min-h-[104px]"
         >
           还没选{ CAT_LABEL[category] }，点这里挑菜
         </button>
       ) : (
-        <div className="space-y-2.5">
+        <div className="flex-1 space-y-2.5">
           {dishNames.length > 0 && (
             <Row label="菜品" items={dishNames} onRemove={remove} />
           )}

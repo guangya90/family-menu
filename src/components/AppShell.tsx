@@ -32,7 +32,7 @@ export default function AppShell({
 
       {/* 底部导航 */}
       <nav className="fixed inset-x-0 bottom-0 z-40 border-t border-line bg-paper/95 backdrop-blur-md">
-        <div className="mx-auto flex w-full max-w-3xl">
+        <div className="mx-auto flex w-full max-w-3xl lg:max-w-5xl">
           {(
             [
               ["plan", "点菜", "🍽️"],

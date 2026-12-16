@@ -1,4 +1,4 @@
-/**
+﻿/**
  * 线上界面走查：用真实 Chromium 打开生产站点，按手机/桌面两种视口各走一遍主流程。
  *
  * 验证"网页适配电脑和手机"这条需求，接口测试证明不了。
@@ -55,6 +55,29 @@ async function shot(page, name) {
   await page.screenshot({ path: `${OUT}/${name}`, fullPage: true });
 }
 
+/**
+ * 线上站点偶尔会被本地代理掐断（ERR_CONNECTION_CLOSED / ERR_CONNECTION_RESET），
+ * 属于网络抖动而不是页面缺陷。走查脚本要区分这两种情况，
+ * 否则一次抖动就会让整轮验证中断、看起来像功能坏了。
+ */
+async function gotoWithRetry(page, url, tries = 3) {
+  let lastErr;
+  for (let i = 1; i <= tries; i++) {
+    try {
+      await page.goto(url, { waitUntil: "networkidle", timeout: 45000 });
+      return;
+    } catch (e) {
+      lastErr = e;
+      const msg = String(e?.message ?? "");
+      const transient = /ERR_CONNECTION_(CLOSED|RESET|ABORTED|TIMED_OUT)|net::ERR_/i.test(msg);
+      if (!transient || i === tries) break;
+      console.log(`  RETRY 第 ${i} 次连接失败（${msg.split("\n")[0]}），重试…`);
+      await page.waitForTimeout(1500 * i);
+    }
+  }
+  throw lastErr;
+}
+
 /** 登录页可能是「新建」或「登录」形态，按实际 DOM 决定怎么填 */
 async function signIn(page, name, pin) {
   await page.waitForSelector("form", { timeout: 20000 });
@@ -104,7 +127,7 @@ try {
     failedRequests.push(`[mobile] ${r.url()} ${r.failure()?.errorText}`),
   );
 
-  await mp.goto(BASE, { waitUntil: "networkidle" });
+  await gotoWithRetry(mp, BASE);
   await shot(mp, "m1-login.png");
 
   const title = await mp.title();
@@ -267,7 +290,7 @@ try {
     failedRequests.push(`[desktop] ${r.url()} ${r.failure()?.errorText}`),
   );
 
-  await dp.goto(BASE, { waitUntil: "networkidle" });
+  await gotoWithRetry(dp, BASE);
   await shot(dp, "d1-login.png");
 
   await signIn(dp, MEMBER, PIN);

@@ -1,0 +1,17 @@
+# 本地 PGlite 库（几十 MB，纯本地调试用；线上走 Neon）
+.data/
+
+# 界面走查截图（体积大，和运行无关）
+shots/
+
+# 本地脚本（含调试与运维脚本，不需要进构建产物）
+scripts/
+
+# 文档
+*.md
+
+# 其他本地文件
+.env.local
+.env*.local
+check-*.mjs
+tsconfig.tsbuildinfo

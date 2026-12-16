@@ -41,7 +41,7 @@ console.log("库:", new URL(url).host, APPLY ? "（真删）" : "（只看，加
 const client = new Client({ connectionString: url, ssl: { rejectUnauthorized: false } });
 await client.connect();
 
-const MEMBER_LIKE = ["分类%", "排查%", "存排查%", "走查%", "????%"];
+const MEMBER_LIKE = ["分类%", "排查%", "存排查%", "走查%", "验发%", "????%"];
 const memberSql = MEMBER_LIKE.map((_, i) => `name LIKE $${i + 1}`).join(" OR ");
 
 const members = await client.query(

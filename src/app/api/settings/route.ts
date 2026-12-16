@@ -54,27 +54,41 @@ export async function GET() {
   if (!g.ok) return g.res;
 
   const { rows } = await query<{ key: string; value: string }>("SELECT key, value FROM settings");
-  const map: Record<string, { configured: boolean; value: string; source: "db" | "env" | "none" }> =
-    {};
-  for (const k of ALLOWED) map[k] = { configured: false, value: "", source: "none" };
-
+  const dbValues = new Map<string, string>();
   for (const r of rows) {
-    if (!ALLOWED.has(r.key)) continue;
-    const isSecret = SECRET_KEYS.has(r.key);
-    map[r.key] = {
-      configured: !!r.value,
-      value: isSecret ? (r.value ? "••••••" : "") : r.value,
-      source: r.value ? "db" : "none",
-    };
+    if (ALLOWED.has(r.key) && r.value) dbValues.set(r.key, r.value);
   }
 
-  // 环境变量优先级更高
-  for (const [k, envKey] of Object.entries(ENV_MAP)) {
-    if (process.env[envKey]?.trim()) {
+  /**
+   * 数据库优先、环境变量兜底——和 push.ts 的 cfg() 保持同一套优先级，
+   * 否则界面显示"来自环境变量"、实际推送却用库里的值，排查时会打架。
+   */
+  const map: Record<
+    string,
+    { configured: boolean; value: string; source: "db" | "env" | "none"; hint?: string }
+  > = {};
+  for (const k of ALLOWED) map[k] = { configured: false, value: "", source: "none" };
+
+  for (const k of ALLOWED) {
+    const isSecret = SECRET_KEYS.has(k);
+    const fromDb = dbValues.get(k);
+    if (fromDb) {
       map[k] = {
         configured: true,
-        value: SECRET_KEYS.has(k) ? "••••••（来自环境变量）" : process.env[envKey]!.trim(),
+        value: isSecret ? "••••••" : fromDb,
+        source: "db",
+      };
+      continue;
+    }
+    const envKey = ENV_MAP[k];
+    const fromEnv = envKey ? process.env[envKey]?.trim() : "";
+    if (fromEnv) {
+      map[k] = {
+        configured: true,
+        // 默认值同样不回传原文，避免把部署密钥读出来
+        value: isSecret ? "••••••" : fromEnv,
         source: "env",
+        hint: "默认配置，可直接使用",
       };
     }
   }

@@ -27,12 +27,25 @@ function brief(raw: string): string {
   return (text || raw).slice(0, 120);
 }
 
-/** 配置优先读环境变量，其次读数据库 settings 表（改完即时生效，不用重新部署） */
+/**
+ * 配置优先级：数据库 settings 表 > 环境变量。
+ *
+ * 为什么数据库在前：设置页改完要立刻生效。反过来的话，一旦环境变量里
+ * 写了值，用户在界面上改什么都不会起作用，还看不出原因。
+ * 环境变量因此是「部署级默认值」——库里没有时兜底，比如数据库被重建。
+ */
 async function cfg(key: string, envKey: string): Promise<string> {
-  const fromEnv = process.env[envKey];
-  if (fromEnv && fromEnv.trim()) return fromEnv.trim();
-  const row = await one<{ value: string }>("SELECT value FROM settings WHERE key = $1", [key]);
-  return row?.value?.trim() ?? "";
+  try {
+    const row = await one<{ value: string }>(
+      "SELECT value FROM settings WHERE key = $1",
+      [key],
+    );
+    const fromDb = row?.value?.trim();
+    if (fromDb) return fromDb;
+  } catch {
+    // settings 表还没建出来（迁移未跑）时不该让推送直接炸，回落环境变量
+  }
+  return process.env[envKey]?.trim() ?? "";
 }
 
 // ── 钉钉群机器人 ────────────────────────────────────────────

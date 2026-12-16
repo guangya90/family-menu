@@ -94,6 +94,7 @@ const CARDS: ChannelCard[] = [
 export default function Settings({ memberName }: { memberName: string }) {
   const [values, setValues] = useState<Record<string, string>>({});
   const [ready, setReady] = useState<Record<string, boolean>>({});
+  const [source, setSource] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ text: string; tone: "ok" | "err" } | null>(null);
@@ -105,10 +106,12 @@ export default function Settings({ memberName }: { memberName: string }) {
         const data = await res.json();
         if (!res.ok) return;
         const next: Record<string, string> = {};
+        const src: Record<string, string> = {};
         for (const [k, v] of Object.entries(
-          data.settings as Record<string, { value: string }>,
+          data.settings as Record<string, { value: string; source?: string }>,
         )) {
           next[k] = v.value;
+          src[k] = v.source ?? "none";
         }
         const flags: Record<string, boolean> = {};
         for (const c of (data.channels ?? []) as Array<{ channel: string; ready: boolean }>) {
@@ -116,6 +119,7 @@ export default function Settings({ memberName }: { memberName: string }) {
         }
         setValues(next);
         setReady(flags);
+        setSource(src);
       } finally {
         setLoading(false);
       }
@@ -144,7 +148,17 @@ export default function Settings({ memberName }: { memberName: string }) {
       for (const c of (fd.channels ?? []) as Array<{ channel: string; ready: boolean }>) {
         flags[c.channel] = c.ready;
       }
+      const src: Record<string, string> = {};
+      const vals: Record<string, string> = {};
+      for (const [k, v] of Object.entries(
+        (fd.settings ?? {}) as Record<string, { value: string; source?: string }>,
+      )) {
+        src[k] = v.source ?? "none";
+        vals[k] = v.value;
+      }
       setReady(flags);
+      setSource(src);
+      setValues(vals);
     } finally {
       setBusy(false);
     }
@@ -204,6 +218,7 @@ export default function Settings({ memberName }: { memberName: string }) {
           key={c.channel}
           card={c}
           configured={ready[c.channel]}
+          source={source[c.fields[0]?.key ?? ""] ?? "none"}
           values={values}
           loading={loading}
           onChange={set}
@@ -278,6 +293,7 @@ export default function Settings({ memberName }: { memberName: string }) {
 function Card({
   card,
   configured,
+  source,
   values,
   loading,
   onChange,
@@ -286,6 +302,7 @@ function Card({
 }: {
   card: ChannelCard;
   configured?: boolean;
+  source?: string;
   values: Record<string, string>;
   loading: boolean;
   onChange: (key: string, v: string) => void;
@@ -304,6 +321,11 @@ function Card({
                 {card.badge}
               </span>
             )}
+            {source === "env" && (
+              <span className="rounded-full bg-leaf-soft px-1.5 py-0.5 text-[10px] font-normal text-leaf">
+                默认
+              </span>
+            )}
           </h2>
           <p className="mt-0.5 text-xs text-ink-soft">{card.desc}</p>
         </div>
@@ -315,6 +337,13 @@ function Card({
           {configured ? "已配置" : "未配置"}
         </span>
       </div>
+
+      {source === "env" && (
+        <p className="mb-3 rounded-xl bg-leaf-soft/60 px-3 py-2 text-[11px] leading-relaxed text-leaf">
+          已内置默认配置，打开网页的人点「发送」会直接发到这个群，不用再填。
+          想换群就在下面覆盖，填完保存即生效。
+        </p>
+      )}
 
       <div className="space-y-3">
         {card.fields.map((f) => (

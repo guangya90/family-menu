@@ -10,35 +10,90 @@ interface Field {
   secret?: boolean;
 }
 
-const DING: Field[] = [
-  {
-    key: "dingtalk_webhook",
-    label: "Webhook 地址",
-    placeholder: "https://oapi.dingtalk.com/robot/send?access_token=…",
-    hint: "钉钉群 → 群设置 → 机器人 → 自定义 → 复制 Webhook",
-    secret: true,
-  },
-  {
-    key: "dingtalk_secret",
-    label: "加签密钥（可选）",
-    placeholder: "SEC…",
-    hint: "安全设置选「加签」时必填；选「自定义关键词」则留空",
-    secret: true,
-  },
-];
+type ChannelKey = "dingtalk" | "pushplus" | "serverchan" | "email";
 
-const MAIL: Field[] = [
-  { key: "smtp_host", label: "SMTP 服务器", placeholder: "smtp.qq.com" },
-  { key: "smtp_port", label: "端口", placeholder: "465" },
-  { key: "smtp_user", label: "账号", placeholder: "you@qq.com" },
-  { key: "smtp_pass", label: "授权码", placeholder: "邮箱设置里生成的授权码", secret: true },
-  { key: "mail_to", label: "收件人", placeholder: "you@qq.com" },
-  { key: "mail_from", label: "发件人（可选）", placeholder: "默认同账号" },
+interface ChannelCard {
+  channel: ChannelKey;
+  title: string;
+  emoji: string;
+  desc: string;
+  badge?: string;
+  fields: Field[];
+}
+
+const CARDS: ChannelCard[] = [
+  {
+    channel: "dingtalk",
+    title: "钉钉群机器人",
+    emoji: "📨",
+    desc: "最省事。建一个只有自己的群，加个自定义机器人即可",
+    fields: [
+      {
+        key: "dingtalk_webhook",
+        label: "Webhook 地址",
+        placeholder: "https://oapi.dingtalk.com/robot/send?access_token=…",
+        hint: "钉钉群 → 群设置 → 智能群助手 → 添加机器人 → 自定义 → 复制 Webhook",
+        secret: true,
+      },
+      {
+        key: "dingtalk_secret",
+        label: "加签密钥（可选）",
+        placeholder: "SEC…",
+        hint: "安全设置选「加签」时必填；选「自定义关键词」则留空",
+        secret: true,
+      },
+    ],
+  },
+  {
+    channel: "pushplus",
+    title: "微信 · PushPlus",
+    emoji: "💬",
+    desc: "个人微信没有官方接口，这条路能把清单推到微信里",
+    badge: "推荐",
+    fields: [
+      {
+        key: "pushplus_token",
+        label: "Token",
+        placeholder: "32 位 token",
+        hint: "pushplus.plus 微信扫码登录 → 一对一推送 → 复制 token。免费额度够家庭用",
+        secret: true,
+      },
+    ],
+  },
+  {
+    channel: "serverchan",
+    title: "微信 · Server酱",
+    emoji: "🔔",
+    desc: "另一种推微信的老牌服务，和 PushPlus 二选一即可",
+    fields: [
+      {
+        key: "serverchan_key",
+        label: "SendKey",
+        placeholder: "SCT…",
+        hint: "sct.ftqq.com 微信扫码登录 → 复制 SendKey",
+        secret: true,
+      },
+    ],
+  },
+  {
+    channel: "email",
+    title: "邮件兜底",
+    emoji: "✉️",
+    desc: "所有通道都失败时还能留个记录；QQ 邮箱用「授权码」不是登录密码",
+    fields: [
+      { key: "smtp_host", label: "SMTP 服务器", placeholder: "smtp.qq.com" },
+      { key: "smtp_port", label: "端口", placeholder: "465" },
+      { key: "smtp_user", label: "账号", placeholder: "you@qq.com" },
+      { key: "smtp_pass", label: "授权码", placeholder: "邮箱设置里生成的授权码", secret: true },
+      { key: "mail_to", label: "收件人", placeholder: "you@qq.com" },
+      { key: "mail_from", label: "发件人（可选）", placeholder: "默认同账号" },
+    ],
+  },
 ];
 
 export default function Settings({ memberName }: { memberName: string }) {
   const [values, setValues] = useState<Record<string, string>>({});
-  const [configured, setConfigured] = useState<Record<string, boolean>>({});
+  const [ready, setReady] = useState<Record<string, boolean>>({});
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ text: string; tone: "ok" | "err" } | null>(null);
@@ -50,15 +105,17 @@ export default function Settings({ memberName }: { memberName: string }) {
         const data = await res.json();
         if (!res.ok) return;
         const next: Record<string, string> = {};
-        const cfg: Record<string, boolean> = {};
         for (const [k, v] of Object.entries(
-          data.settings as Record<string, { configured: boolean; value: string }>,
+          data.settings as Record<string, { value: string }>,
         )) {
           next[k] = v.value;
-          cfg[k] = v.configured;
+        }
+        const flags: Record<string, boolean> = {};
+        for (const c of (data.channels ?? []) as Array<{ channel: string; ready: boolean }>) {
+          flags[c.channel] = c.ready;
         }
         setValues(next);
-        setConfigured(cfg);
+        setReady(flags);
       } finally {
         setLoading(false);
       }
@@ -80,12 +137,20 @@ export default function Settings({ memberName }: { memberName: string }) {
         return;
       }
       setMsg({ text: "已保存", tone: "ok" });
+      // 重新拉一次，让"已配置"标记立刻反映最新状态
+      const fresh = await fetch("/api/settings", { cache: "no-store" });
+      const fd = await fresh.json();
+      const flags: Record<string, boolean> = {};
+      for (const c of (fd.channels ?? []) as Array<{ channel: string; ready: boolean }>) {
+        flags[c.channel] = c.ready;
+      }
+      setReady(flags);
     } finally {
       setBusy(false);
     }
   }
 
-  async function test(channel: "dingtalk" | "email") {
+  async function test(channel: ChannelKey) {
     setBusy(true);
     setMsg(null);
     try {
@@ -95,10 +160,11 @@ export default function Settings({ memberName }: { memberName: string }) {
         body: JSON.stringify({ channel }),
       });
       const data = await res.json();
-      const o = data.outcome as { ok: boolean; detail: string };
+      const o = data.outcome as { ok: boolean; detail: string } | undefined;
+      const label = CARDS.find((c) => c.channel === channel)?.title ?? channel;
       setMsg(
         o?.ok
-          ? { text: `测试${channel === "email" ? "邮件" : "钉钉"}发送成功，去手机看看`, tone: "ok" }
+          ? { text: `${label} 测试发送成功，去手机看看`, tone: "ok" }
           : { text: o?.detail ?? "测试失败", tone: "err" },
       );
     } finally {
@@ -110,12 +176,16 @@ export default function Settings({ memberName }: { memberName: string }) {
     setValues((s) => ({ ...s, [key]: v }));
   }
 
+  const activeCount = Object.values(ready).filter(Boolean).length;
+
   return (
     <div className="mx-auto w-full max-w-3xl px-4 pb-28 pt-5 sm:px-6">
       <header className="mb-5">
         <h1 className="text-xl font-semibold tracking-tight">推送设置</h1>
         <p className="mt-1 text-sm text-ink-soft">
-          配置一次就好。钉钉是主通道，邮件是兜底
+          {activeCount > 0
+            ? `已配置 ${activeCount} 个通道，点「发送」时会同时推到这些通道`
+            : "配一个通道就能用。钉钉和微信挑一个，邮件留作兜底"}
         </p>
       </header>
 
@@ -129,31 +199,18 @@ export default function Settings({ memberName }: { memberName: string }) {
         </div>
       )}
 
-      <Card
-        title="钉钉群机器人"
-        emoji="📨"
-        desc="推荐。个人微信没有官方接口，钉钉是最省事的手机通知方式"
-        configured={configured.dingtalk_webhook}
-        fields={DING}
-        values={values}
-        loading={loading}
-        onChange={set}
-        onTest={() => void test("dingtalk")}
-        busy={busy}
-      />
-
-      <Card
-        title="邮件兜底"
-        emoji="✉️"
-        desc="钉钉失败时自动发邮件；QQ 邮箱用「授权码」不是登录密码"
-        configured={configured.smtp_host && configured.mail_to}
-        fields={MAIL}
-        values={values}
-        loading={loading}
-        onChange={set}
-        onTest={() => void test("email")}
-        busy={busy}
-      />
+      {CARDS.map((c) => (
+        <Card
+          key={c.channel}
+          card={c}
+          configured={ready[c.channel]}
+          values={values}
+          loading={loading}
+          onChange={set}
+          onTest={() => void test(c.channel)}
+          busy={busy}
+        />
+      ))}
 
       <button
         onClick={() => void save()}
@@ -185,6 +242,25 @@ export default function Settings({ memberName }: { memberName: string }) {
 
       <details className="mt-6 rounded-2xl border border-line bg-paper/60 p-4 text-xs leading-relaxed text-ink-soft">
         <summary className="cursor-pointer text-sm font-medium text-ink">
+          三个通道怎么选？
+        </summary>
+        <ul className="mt-3 list-disc space-y-1.5 pl-4">
+          <li>
+            <b className="text-ink">只想手机上收到</b>：钉钉最稳，但要装钉钉；PushPlus
+            直接进微信，但要关注它的公众号。
+          </li>
+          <li>
+            <b className="text-ink">已经在用钉钉</b>：只配钉钉就够，微信那两个留空。
+          </li>
+          <li>
+            <b className="text-ink">怕漏</b>：钉钉 + PushPlus 都配上，发送时同时推，谁成功算谁。
+          </li>
+          <li>邮件建议配上，它不会过期，出问题时能翻到历史清单。</li>
+        </ul>
+      </details>
+
+      <details className="mt-3 rounded-2xl border border-line bg-paper/60 p-4 text-xs leading-relaxed text-ink-soft">
+        <summary className="cursor-pointer text-sm font-medium text-ink">
           怎么建钉钉机器人？
         </summary>
         <ol className="mt-3 list-decimal space-y-1.5 pl-4">
@@ -200,22 +276,16 @@ export default function Settings({ memberName }: { memberName: string }) {
 }
 
 function Card({
-  title,
-  emoji,
-  desc,
+  card,
   configured,
-  fields,
   values,
   loading,
   onChange,
   onTest,
   busy,
 }: {
-  title: string;
-  emoji: string;
-  desc: string;
+  card: ChannelCard;
   configured?: boolean;
-  fields: Field[];
   values: Record<string, string>;
   loading: boolean;
   onChange: (key: string, v: string) => void;
@@ -225,12 +295,17 @@ function Card({
   return (
     <section className="mb-4 rounded-2xl border border-line bg-paper p-4 shadow-[0_1px_12px_-8px_rgba(80,60,40,0.25)] sm:p-5">
       <div className="mb-3 flex items-start justify-between gap-3">
-        <div>
-          <h2 className="flex items-center gap-1.5 text-[15px] font-semibold">
-            <span>{emoji}</span>
-            {title}
+        <div className="min-w-0">
+          <h2 className="flex flex-wrap items-center gap-1.5 text-[15px] font-semibold">
+            <span>{card.emoji}</span>
+            {card.title}
+            {card.badge && (
+              <span className="rounded-full bg-clay/10 px-1.5 py-0.5 text-[10px] font-normal text-clay">
+                {card.badge}
+              </span>
+            )}
           </h2>
-          <p className="mt-0.5 text-xs text-ink-soft">{desc}</p>
+          <p className="mt-0.5 text-xs text-ink-soft">{card.desc}</p>
         </div>
         <span
           className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] ${
@@ -242,7 +317,7 @@ function Card({
       </div>
 
       <div className="space-y-3">
-        {fields.map((f) => (
+        {card.fields.map((f) => (
           <label key={f.key} className="block">
             <span className="mb-1 block text-xs font-medium text-ink-soft">{f.label}</span>
             <input
@@ -250,6 +325,7 @@ function Card({
               onChange={(e) => onChange(f.key, e.target.value)}
               placeholder={f.placeholder}
               disabled={loading}
+              autoComplete="off"
               className="w-full rounded-xl border border-line bg-cream/40 px-3.5 py-2.5 text-sm outline-none transition placeholder:text-ink-soft/40 focus:border-clay focus:bg-paper"
             />
             {f.hint && <span className="mt-1 block text-[11px] text-ink-soft/60">{f.hint}</span>}
@@ -262,7 +338,7 @@ function Card({
         disabled={busy || loading}
         className="mt-3 rounded-xl border border-line px-3.5 py-2 text-xs text-ink-soft transition hover:bg-cream hover:text-ink disabled:opacity-40"
       >
-        测试{title.includes("钉钉") ? "钉钉" : "邮件"}
+        测试{card.title.replace(/（.*?）/g, "")}
       </button>
     </section>
   );

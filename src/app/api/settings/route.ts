@@ -1,12 +1,15 @@
 import { NextResponse } from "next/server";
 import { one, query } from "@/lib/db";
 import { guard, bad } from "@/lib/api";
+import { CHANNEL_LABEL, type Channel } from "@/lib/push";
 
 export const runtime = "nodejs";
 
 const ALLOWED = new Set([
   "dingtalk_webhook",
   "dingtalk_secret",
+  "pushplus_token",
+  "serverchan_key",
   "smtp_host",
   "smtp_port",
   "smtp_user",
@@ -16,47 +19,72 @@ const ALLOWED = new Set([
 ]);
 
 /** 只回显是否已配置，不回传密钥原文 */
-const SECRET_KEYS = new Set(["dingtalk_webhook", "dingtalk_secret", "smtp_pass"]);
+const SECRET_KEYS = new Set([
+  "dingtalk_webhook",
+  "dingtalk_secret",
+  "pushplus_token",
+  "serverchan_key",
+  "smtp_pass",
+]);
+
+const ENV_MAP: Record<string, string> = {
+  dingtalk_webhook: "DINGTALK_WEBHOOK",
+  dingtalk_secret: "DINGTALK_SECRET",
+  pushplus_token: "PUSHPLUS_TOKEN",
+  serverchan_key: "SERVERCHAN_KEY",
+  smtp_host: "SMTP_HOST",
+  smtp_port: "SMTP_PORT",
+  smtp_user: "SMTP_USER",
+  smtp_pass: "SMTP_PASS",
+  mail_to: "MAIL_TO",
+  mail_from: "MAIL_FROM",
+};
+
+/** 每个通道由哪几个配置项决定"已配置" */
+const CHANNEL_FIELDS: Record<Channel, string[]> = {
+  dingtalk: ["dingtalk_webhook"],
+  pushplus: ["pushplus_token"],
+  serverchan: ["serverchan_key"],
+  email: ["smtp_host", "smtp_user", "smtp_pass", "mail_to"],
+};
 
 export async function GET() {
   const g = await guard();
   if (!g.ok) return g.res;
 
-  const { rows } = await query<{ key: string; value: string }>(
-    "SELECT key, value FROM settings",
-  );
-  const map: Record<string, { configured: boolean; value: string }> = {};
-  for (const k of ALLOWED) map[k] = { configured: false, value: "" };
+  const { rows } = await query<{ key: string; value: string }>("SELECT key, value FROM settings");
+  const map: Record<string, { configured: boolean; value: string; source: "db" | "env" | "none" }> =
+    {};
+  for (const k of ALLOWED) map[k] = { configured: false, value: "", source: "none" };
+
   for (const r of rows) {
     if (!ALLOWED.has(r.key)) continue;
     const isSecret = SECRET_KEYS.has(r.key);
     map[r.key] = {
       configured: !!r.value,
       value: isSecret ? (r.value ? "••••••" : "") : r.value,
+      source: r.value ? "db" : "none",
     };
   }
 
   // 环境变量优先级更高
-  const envMap: Record<string, string> = {
-    dingtalk_webhook: "DINGTALK_WEBHOOK",
-    dingtalk_secret: "DINGTALK_SECRET",
-    smtp_host: "SMTP_HOST",
-    smtp_port: "SMTP_PORT",
-    smtp_user: "SMTP_USER",
-    smtp_pass: "SMTP_PASS",
-    mail_to: "MAIL_TO",
-    mail_from: "MAIL_FROM",
-  };
-  for (const [k, envKey] of Object.entries(envMap)) {
+  for (const [k, envKey] of Object.entries(ENV_MAP)) {
     if (process.env[envKey]?.trim()) {
       map[k] = {
         configured: true,
         value: SECRET_KEYS.has(k) ? "••••••（来自环境变量）" : process.env[envKey]!.trim(),
+        source: "env",
       };
     }
   }
 
-  return NextResponse.json({ settings: map });
+  const channels = (Object.keys(CHANNEL_FIELDS) as Channel[]).map((c) => ({
+    channel: c,
+    label: CHANNEL_LABEL[c],
+    ready: CHANNEL_FIELDS[c].every((k) => map[k]?.configured),
+  }));
+
+  return NextResponse.json({ settings: map, channels });
 }
 
 export async function PUT(req: Request) {
@@ -69,7 +97,8 @@ export async function PUT(req: Request) {
 
   for (const [key, raw] of entries) {
     const value = String(raw ?? "").trim();
-    if (value === "••••••") continue; // 用户没改的掩码值跳过
+    // 掩码值代表"用户没改这一项"，跳过，否则会把真密钥覆盖成六个点
+    if (value === "••••••" || value.startsWith("••••••")) continue;
     await query(
       `INSERT INTO settings (key, value, updated_at) VALUES ($1, $2, now())
        ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = now()`,
@@ -85,19 +114,34 @@ export async function POST(req: Request) {
   if (!g.ok) return g.res;
 
   const body = (await req.json().catch(() => ({}))) as { channel?: string };
-  const channel = body.channel === "email" ? "email" : "dingtalk";
-  const { pushDingTalk, pushEmail } = await import("@/lib/push");
+  const channel = (
+    ["dingtalk", "pushplus", "serverchan", "email"].includes(body.channel ?? "")
+      ? body.channel
+      : "dingtalk"
+  ) as Channel;
+
+  const { pushDingTalk, pushPushPlus, pushServerChan, pushEmail } = await import("@/lib/push");
 
   const text = `### ✅ 配置测试\n\n这是一条来自「今天吃什么」的测试消息。\n\n- 成员：${g.session.name}\n- 时间：${new Date().toLocaleString("zh-CN", { timeZone: "Asia/Shanghai" })}`;
-  const outcome =
-    channel === "email"
-      ? await pushEmail("配置测试", text.replace(/\*\*/g, ""))
-      : await pushDingTalk(text);
+  const subject = "配置测试";
+
+  const outcome = await (channel === "email"
+    ? pushEmail(subject, text.replace(/\*\*/g, ""))
+    : channel === "pushplus"
+      ? pushPushPlus(subject, text)
+      : channel === "serverchan"
+        ? pushServerChan(subject, text)
+        : pushDingTalk(text));
 
   const logged = await one<{ id: number }>(
     `INSERT INTO push_logs (member_id, plan_date, channel, status, detail)
      VALUES ($1, CURRENT_DATE, $2, $3, $4) RETURNING id`,
-    [g.session.memberId, outcome.channel, outcome.ok ? "ok" : "failed", outcome.detail.slice(0, 500)],
+    [
+      g.session.memberId,
+      outcome.channel,
+      outcome.ok ? "ok" : "failed",
+      outcome.detail.slice(0, 500),
+    ],
   );
 
   return NextResponse.json({ outcome, logId: logged?.id });

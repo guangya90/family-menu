@@ -19,6 +19,14 @@ import MonthPicker from "./MonthPicker";
 
 const CATS: Category[] = ["breakfast", "lunch", "dinner"];
 
+/** 推送通道的展示名，和 lib/push.ts 的 Channel 对应 */
+const CHANNEL_NAME: Record<string, string> = {
+  dingtalk: "钉钉",
+  pushplus: "微信(PushPlus)",
+  serverchan: "微信(Server酱)",
+  email: "邮件",
+};
+
 export default function Planner({
   dishes,
   memberName,
@@ -354,7 +362,7 @@ function SendDialog({
                   }`}
                 >
                   <span className="font-medium">
-                    {r.channel === "dingtalk" ? "钉钉" : "邮件"}：
+                    {CHANNEL_NAME[r.channel] ?? r.channel}：
                   </span>
                   {r.ok ? "发送成功" : r.detail}
                 </div>

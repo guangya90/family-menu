@@ -33,7 +33,6 @@ Vercel 控制台 → Storage → Create Database → **Neon**（Postgres）。�
 |---|---|---|
 | `SESSION_SECRET` | ✅ | 登录 cookie 的签名密钥。**必须换成随机串**，否则任何人都能伪造登录 |
 | `POSTGRES_URL` | ✅ | 由 Neon 集成自动注入；手动接入时用 `DATABASE_URL` |
-| `TZ` | 建议 | 填 `Asia/Shanghai`，否则日期边界按 UTC 算，晚上 8 点后会跳到第二天 |
 | `DINGTALK_WEBHOOK` | 二选一 | 钉钉群机器人地址 |
 | `DINGTALK_SECRET` | 二选一 | 机器人安全设置选「加签」时必填 |
 | `PUSHPLUS_TOKEN` | 二选一 | 推微信，见下方说明 |
@@ -47,6 +46,8 @@ node -e "console.log(require('crypto').randomBytes(32).toString('base64url'))"
 ```
 
 推送配置**也可以在网页「设置」里填**，存数据库、即时生效、不用重新部署；环境变量优先级更高，适合不想让密钥进数据库的场景。
+
+> **时区不用配**：Vercel 把 `TZ` 列为保留变量，设不进去，线上恒为 UTC。代码里已按 `Asia/Shanghai` 显式换算（见 `src/lib/date.ts`），所以北京时间 20:00 之后也不会把菜点成"明天"。
 
 ### 3. 部署
 

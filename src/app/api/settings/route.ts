@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { one, query } from "@/lib/db";
 import { guard, bad } from "@/lib/api";
 import { CHANNEL_LABEL, type Channel } from "@/lib/push";
+import { todayISO } from "@/lib/date";
 
 export const runtime = "nodejs";
 
@@ -135,9 +136,10 @@ export async function POST(req: Request) {
 
   const logged = await one<{ id: number }>(
     `INSERT INTO push_logs (member_id, plan_date, channel, status, detail)
-     VALUES ($1, CURRENT_DATE, $2, $3, $4) RETURNING id`,
+     VALUES ($1, $2, $3, $4, $5) RETURNING id`,
     [
       g.session.memberId,
+      todayISO(),
       outcome.channel,
       outcome.ok ? "ok" : "failed",
       outcome.detail.slice(0, 500),

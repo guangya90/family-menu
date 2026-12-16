@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { Category, Dish } from "@/lib/types";
 import { groupByCourse } from "@/lib/client";
 
@@ -28,12 +28,18 @@ export default function DishPickerSheet({
   const [picked, setPicked] = useState<number[]>(selected);
   const [q, setQ] = useState("");
 
+  // selected 是父组件每次渲染都新建的数组（plans[cat]?.dishIds ?? []），
+  // 直接放进依赖里会让「父组件因为任何原因重渲染」都把已勾选的清空——
+  // 表现就是挑了几道菜，过一秒全没了。所以只在「打开 / 换餐次」时同步一次。
+  const selectedRef = useRef(selected);
+  selectedRef.current = selected;
+
   useEffect(() => {
     if (open) {
-      setPicked(selected);
+      setPicked(selectedRef.current);
       setQ("");
     }
-  }, [open, selected]);
+  }, [open, category]);
 
   const pool = useMemo(
     () => dishes.filter((d) => d.category === category),

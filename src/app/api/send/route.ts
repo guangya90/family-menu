@@ -9,7 +9,10 @@ export const runtime = "nodejs";
 
 /**
  * POST /api/send
- * body: { date, scope?: "me" | "family" }
+ * body: { date, scope?: "me" | "family", dryRun?: boolean }
+ *
+ * dryRun 只生成文案不真的推，用来在界面上先看「发出去长什么样」，
+ * 也方便自测（不打扰家人）。
  */
 export async function POST(req: Request) {
   const g = await guard();
@@ -18,6 +21,7 @@ export async function POST(req: Request) {
   const body = (await req.json().catch(() => ({}))) as {
     date?: string;
     scope?: "me" | "family";
+    dryRun?: boolean;
   };
   const date = body.date ?? "";
   if (!isValidDate(date)) return bad("date 格式应为 YYYY-MM-DD");
@@ -55,6 +59,12 @@ export async function POST(req: Request) {
     });
     subject = rendered.subject;
     text = rendered.text;
+  }
+
+  const dryRun = body.dryRun === true;
+
+  if (dryRun) {
+    return NextResponse.json({ ok: true, outcomes: [], preview: text, dryRun: true });
   }
 
   const outcomes = await pushAll(text, subject);

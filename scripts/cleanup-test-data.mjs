@@ -1,15 +1,16 @@
 /**
- * 清理线上测试数据，把菜品库还原成预置清单。
+ * 清理 Neon 里的走查测试数据。
  *
- * 做法是拿 migrate.ts 里的 SEED 名单和库里实际数据对账，按差集修复：
- *  - 测试期改过名的 → 改回去
- *  - 测试期删掉的 → 补回来
- *  - 测试期新加的 → 删掉
- *  - 名字以「测试」开头的成员 → 删掉（meal_plans 级联）
+ * 本地 dev 连的是 .env.local 里的 DATABASE_URL（Neon），不是 .data/pglite，
+ * 所以测试数据都在 Neon 上。
+ *
+ * 只删：
+ *   成员：名字以 分类 / 排查 / 存排查 / 走查 / 存排查 开头，或名字是乱码
+ *   菜品：名字以 清炒时蔬 开头且带数字后缀的（seed 里那道「清炒时蔬」保留）
  *
  * 用法：
- *   node scripts/cleanup-test-data.mjs           # 只预览
- *   node scripts/cleanup-test-data.mjs --apply   # 真的改
+ *   node scripts/cleanup-test-data.mjs          # 只看，不删
+ *   node scripts/cleanup-test-data.mjs --apply  # 真删
  */
 import { readFileSync } from "node:fs";
 import pg from "pg";
@@ -17,125 +18,81 @@ import pg from "pg";
 const { Client } = pg;
 const APPLY = process.argv.includes("--apply");
 
-/** 测试期动过的菜：现在的名字 → 应该还原成的预置名字（null 表示删掉） */
-const RENAMES = new Map([
-  ["鲜肉包子", "包子"], // 测试改名留下的
-]);
-/** 测试期新加的、预置清单里没有的菜 */
-const EXTRA = new Set(["红豆双皮奶"]);
-/** 测试期被删掉、需要补回的预置菜 */
-const RESTORE = [["手抓饼", "breakfast", "dish"]];
+const env = Object.fromEntries(
+  readFileSync(".env.local", "utf8")
+    .split(/\r?\n/)
+    .filter((l) => l && !l.startsWith("#") && l.includes("="))
+    .map((l) => {
+      const i = l.indexOf("=");
+      const key = l.slice(0, i).trim();
+      let val = l.slice(i + 1).trim();
+      if (val.startsWith('"') && val.endsWith('"')) val = val.slice(1, -1);
+      return [key, val];
+    }),
+);
 
-function loadEnv() {
-  const raw = readFileSync(".env.local", "utf8");
-  const env = {};
-  for (const line of raw.split(/\r?\n/)) {
-    const m = line.match(/^([A-Z0-9_]+)=(.*)$/);
-    if (m) env[m[1]] = m[2].replace(/^["']|["']$/g, "");
-  }
-  return env;
-}
-
-const env = loadEnv();
-const url = env.DATABASE_URL || env.POSTGRES_URL;
+const url = env.DATABASE_URL;
 if (!url) {
-  console.error("没有找到 DATABASE_URL / POSTGRES_URL");
+  console.error("没有 DATABASE_URL");
   process.exit(1);
 }
+console.log("库:", new URL(url).host, APPLY ? "（真删）" : "（只看，加 --apply 才删）");
 
-const c = new Client({ connectionString: url, ssl: { rejectUnauthorized: false } });
-await c.connect();
+const client = new Client({ connectionString: url, ssl: { rejectUnauthorized: false } });
+await client.connect();
 
-const members = await c.query(
-  `SELECT id, name FROM members WHERE name LIKE '测试%' OR name = '清理临时' ORDER BY id`,
+const MEMBER_LIKE = ["分类%", "排查%", "存排查%", "走查%", "????%"];
+const memberSql = MEMBER_LIKE.map((_, i) => `name LIKE $${i + 1}`).join(" OR ");
+
+const members = await client.query(
+  `SELECT id, name FROM members WHERE ${memberSql} ORDER BY id`,
+  MEMBER_LIKE,
 );
-const renames = await c.query(
-  `SELECT id, name FROM dishes WHERE name = ANY($1::text[]) ORDER BY id`,
-  [[...RENAMES.keys()]],
-);
-const extras = await c.query(
-  `SELECT id, name FROM dishes WHERE name = ANY($1::text[]) ORDER BY id`,
-  [[...EXTRA]],
-);
-const restores = await c.query(
-  `SELECT name FROM dishes WHERE name = ANY($1::text[])`,
-  [RESTORE.map((r) => r[0])],
-);
-const restoreMissing = RESTORE.filter(
-  (r) => !restores.rows.some((x) => x.name === r[0]),
-);
+console.log(`\n测试成员 ${members.rows.length} 个:`);
+for (const m of members.rows) console.log(`  #${m.id} ${m.name}`);
 
-console.log(`\n【成员】删除 ${members.rows.length} 个`);
-for (const r of members.rows) console.log(`  ${r.id}  ${r.name}`);
+// 测试菜品：带数字后缀的「清炒时蔬XXXX」，seed 里那道纯「清炒时蔬」不动
+const dishes = await client.query(
+  `SELECT id, name, category, kind FROM dishes
+   WHERE name ~ '^清炒时蔬[0-9]+$' ORDER BY id`,
+);
+console.log(`\n测试菜品 ${dishes.rows.length} 道:`);
+for (const d of dishes.rows) console.log(`  #${d.id} ${d.name} (${d.category}/${d.kind})`);
 
-console.log(`\n【改名还原】${renames.rows.length} 条`);
-for (const r of renames.rows) console.log(`  ${r.id}  ${r.name} → ${RENAMES.get(r.name)}`);
-
-console.log(`\n【删除多余菜】${extras.rows.length} 条`);
-for (const r of extras.rows) console.log(`  ${r.id}  ${r.name}`);
-
-console.log(`\n【补回预置菜】${restoreMissing.length} 条`);
-for (const r of restoreMissing) console.log(`  + ${r[0]} (${r[1]}/${r[2]})`);
+// 顺带看看还剩什么，确认没伤到正式数据
+const keep = await client.query(
+  `SELECT count(*)::int AS n FROM dishes WHERE archived = false`,
+);
+console.log(`\n当前在册菜品 ${keep.rows[0].n} 道`);
 
 if (!APPLY) {
-  console.log("\n预览模式，没有改动。加 --apply 才执行。");
-  await c.end();
+  console.log("\n没加 --apply，什么都没删。");
+  await client.end();
   process.exit(0);
 }
 
-await c.query("BEGIN");
-try {
-  const dm = await c.query(
-    `DELETE FROM members WHERE name LIKE '测试%' OR name = '清理临时' RETURNING id`,
+const mIds = members.rows.map((r) => r.id);
+if (mIds.length) {
+  await client.query(
+    `DELETE FROM meal_plan_items WHERE plan_id IN (SELECT id FROM meal_plans WHERE member_id = ANY($1::int[]))`,
+    [mIds],
   );
-  let renamed = 0;
-  for (const [from, to] of RENAMES) {
-    // 目标名若已存在则跳过，避免撞唯一约束
-    const exists = await c.query("SELECT 1 FROM dishes WHERE name = $1", [to]);
-    if (exists.rowCount) continue;
-    const r = await c.query("UPDATE dishes SET name = $2 WHERE name = $1 RETURNING id", [from, to]);
-    renamed += r.rowCount;
-  }
-  const dd = await c.query(
-    `DELETE FROM dishes WHERE name = ANY($1::text[]) RETURNING id`,
-    [[...EXTRA]],
-  );
-  let restored = 0;
-  for (const [name, category, kind] of RESTORE) {
-    const r = await c.query(
-      `INSERT INTO dishes (name, category, kind) VALUES ($1, $2, $3)
-       ON CONFLICT (name, category, kind) DO NOTHING RETURNING id`,
-      [name, category, kind],
-    );
-    restored += r.rowCount;
-  }
-  const dp = await c.query(
-    `DELETE FROM meal_plans p
-      WHERE NOT EXISTS (SELECT 1 FROM meal_plan_items i WHERE i.plan_id = p.id)
-      RETURNING id`,
-  );
-  await c.query("COMMIT");
-  console.log(
-    `\n完成：删成员 ${dm.rowCount}、改名 ${renamed}、删菜 ${dd.rowCount}、补菜 ${restored}、清孤立餐次 ${dp.rowCount}`,
-  );
-} catch (e) {
-  await c.query("ROLLBACK");
-  console.error("回滚：", e.message);
-  await c.end();
-  process.exit(1);
+  await client.query(`DELETE FROM meal_plans WHERE member_id = ANY($1::int[])`, [mIds]);
+  await client.query(`DELETE FROM push_logs WHERE member_id = ANY($1::int[])`, [mIds]);
+  await client.query(`DELETE FROM members WHERE id = ANY($1::int[])`, [mIds]);
 }
 
-// 复核
-const after = await c.query("SELECT id, name FROM members ORDER BY id");
-const dishCount = await c.query("SELECT count(*)::int AS n FROM dishes");
-const planCount = await c.query("SELECT count(*)::int AS n FROM meal_plans");
-const seedNames = await c.query(
-  `SELECT count(*)::int AS n FROM dishes WHERE name IN ('包子','手抓饼','小笼包')`,
-);
-console.log("\n【复核】");
-console.log(`  成员：${after.rows.length ? after.rows.map((r) => `${r.id}:${r.name}`).join("  ") : "（无，正常）"}`);
-console.log(`  菜品数：${dishCount.rows[0].n}（预置清单 72）`);
-console.log(`  关键菜存在：${seedNames.rows[0].n}/3`);
-console.log(`  餐次：${planCount.rows[0].n}`);
+const dIds = dishes.rows.map((r) => r.id);
+if (dIds.length) {
+  await client.query(`DELETE FROM meal_plan_items WHERE dish_id = ANY($1::int[])`, [dIds]);
+  await client.query(`DELETE FROM dishes WHERE id = ANY($1::int[])`, [dIds]);
+}
 
-await c.end();
+const after = await client.query(
+  `SELECT (SELECT count(*)::int FROM dishes WHERE archived = false) AS dishes,
+          (SELECT count(*)::int FROM members) AS members,
+          (SELECT count(*)::int FROM meal_plans) AS plans`,
+);
+console.log("\n清理后:", JSON.stringify(after.rows[0]));
+
+await client.end();

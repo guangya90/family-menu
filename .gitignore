@@ -36,6 +36,12 @@ yarn-error.log*
 # vercel
 .vercel
 
+# 本地 PGlite 数据目录（本地开发的数据库文件，不进版本库）
+/.data/
+
+# 走查截图
+/shots/
+
 # typescript
 *.tsbuildinfo
 next-env.d.ts

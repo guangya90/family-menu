@@ -1,0 +1,123 @@
+/**
+ * 数据库访问层。
+ *
+ * 两种驱动，同一套 SQL：
+ *  - 生产（Vercel）：设置了 DATABASE_URL → node-postgres 连接 Neon / Vercel Postgres
+ *  - 本地开发：没有 DATABASE_URL → PGlite（WASM 版真 Postgres，落盘在 .data/pglite）
+ *
+ * 这样本地不需要装 Postgres/Docker，也能用一模一样的 SQL 和类型。
+ */
+
+export type Row = Record<string, unknown>;
+
+export interface QueryResult<T = Row> {
+  rows: T[];
+}
+
+interface Driver {
+  query<T = Row>(sql: string, params?: unknown[]): Promise<QueryResult<T>>;
+  /** 多语句 DDL，用简单查询协议，不经过 prepared statement */
+  exec(sql: string): Promise<void>;
+}
+
+let driverPromise: Promise<Driver> | null = null;
+
+/**
+ * 不同接入方式给的变量名不一样，按优先级找：
+ *  - DATABASE_URL      自己建 Neon / Supabase 时手填
+ *  - POSTGRES_URL      Vercel 的 Neon 集成（新版）
+ *  - DATABASE_URL_UNPOOLED  Neon 集成给的直连串（不经过 pgbouncer）
+ */
+function connectionString(): string {
+  for (const key of ["DATABASE_URL", "POSTGRES_URL", "DATABASE_URL_UNPOOLED"]) {
+    const v = process.env[key]?.trim();
+    if (v) return v;
+  }
+  return "";
+}
+
+function hasDatabaseUrl() {
+  return connectionString() !== "";
+}
+
+async function createPgDriver(): Promise<Driver> {
+  const { Pool } = await import("pg");
+  const conn = connectionString();
+  const pool = new Pool({
+    connectionString: conn,
+    // Serverless 场景每个实例只留少量连接，避免把数据库连接数打满
+    max: Number(process.env.PGPOOL_MAX ?? 1),
+    // 连接串自己写了 sslmode 就交给 pg 解析，否则对云数据库默认放行自签证书
+    ssl: conn.includes("sslmode=") ? undefined : { rejectUnauthorized: false },
+  });
+  return {
+    async query<T = Row>(sql: string, params?: unknown[]) {
+      const res = await pool.query(sql, params as unknown[]);
+      return { rows: res.rows as T[] };
+    },
+    async exec(sql: string) {
+      // 不带参数时 node-postgres 走简单查询协议，可以一次执行多条语句
+      await pool.query(sql);
+    },
+  };
+}
+
+async function createPgliteDriver(): Promise<Driver> {
+  // PGlite 把数据写在本地磁盘。Vercel 的 /var/task 是只读的、/tmp 每次冷启动就没了，
+  // 所以线上必须有 DATABASE_URL。这里提前拦住，免得线上表现成"能登录但数据莫名消失"。
+  if (process.env.VERCEL) {
+    throw new Error(
+      "线上缺少 DATABASE_URL：请在 Vercel 项目的 Environment Variables 里配置 Postgres（Neon）连接串",
+    );
+  }
+  const { PGlite } = await import("@electric-sql/pglite");
+  const path = await import("node:path");
+  const fs = await import("node:fs");
+  const dataDir = path.join(process.cwd(), ".data", "pglite");
+  fs.mkdirSync(path.dirname(dataDir), { recursive: true });
+  const db = new PGlite(dataDir);
+  await db.waitReady;
+  return {
+    async query<T = Row>(sql: string, params?: unknown[]) {
+      const res = await db.query<T>(sql, params as unknown[]);
+      return { rows: res.rows };
+    },
+    async exec(sql: string) {
+      await db.exec(sql);
+    },
+  };
+}
+
+function getDriver(): Promise<Driver> {
+  if (!driverPromise) {
+    driverPromise = hasDatabaseUrl() ? createPgDriver() : createPgliteDriver();
+  }
+  return driverPromise;
+}
+
+export async function query<T = Row>(
+  sql: string,
+  params: unknown[] = [],
+): Promise<QueryResult<T>> {
+  const driver = await getDriver();
+  return driver.query<T>(sql, params);
+}
+
+/** 取一行，没有返回 null */
+export async function one<T = Row>(
+  sql: string,
+  params: unknown[] = [],
+): Promise<T | null> {
+  const { rows } = await query<T>(sql, params);
+  return rows[0] ?? null;
+}
+
+/** 执行多语句 DDL（建表用） */
+export async function exec(sql: string): Promise<void> {
+  const driver = await getDriver();
+  await driver.exec(sql);
+}
+
+export function usingPglite() {
+  return !hasDatabaseUrl();
+}

@@ -41,13 +41,14 @@ export async function GET(req: Request) {
     dish_id: number | null;
     dish_name: string | null;
     kind: string | null;
+    course: string | null;
   }>(
-    `SELECT p.category, p.note, d.id AS dish_id, d.name AS dish_name, d.kind
+    `SELECT p.category, p.note, d.id AS dish_id, d.name AS dish_name, d.kind, d.course
        FROM meal_plans p
        LEFT JOIN meal_plan_items i ON i.plan_id = p.id
        LEFT JOIN dishes d ON d.id = i.dish_id
       WHERE p.member_id = $1 AND p.plan_date = $2
-      ORDER BY p.category, d.kind DESC, d.name`,
+      ORDER BY p.category, d.kind DESC, d.course, d.name`,
     [g.session.memberId, date],
   );
 

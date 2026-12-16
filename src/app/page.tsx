@@ -20,9 +20,9 @@ export default async function Home() {
   }
 
   const { rows } = await query<Dish>(
-    `SELECT id, name, category, kind, note, archived
+    `SELECT id, name, category, kind, course, note, archived
        FROM dishes WHERE archived = FALSE
-      ORDER BY category, kind, name`,
+      ORDER BY category, kind, course, name`,
   );
 
   return <AppShell dishes={rows} memberName={session.name} />;

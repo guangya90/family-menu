@@ -1,7 +1,15 @@
 import { NextResponse } from "next/server";
 import { one, query } from "@/lib/db";
 import { guard, bad } from "@/lib/api";
-import { isCategory, isKind, type Category, type Kind } from "@/lib/types";
+import {
+  courseOf,
+  isCategory,
+  isCourse,
+  isKind,
+  type Category,
+  type CourseValue,
+  type Kind,
+} from "@/lib/types";
 
 export const runtime = "nodejs";
 
@@ -10,12 +18,13 @@ interface DishRow {
   name: string;
   category: Category;
   kind: Kind;
+  course: CourseValue;
   note: string;
   archived: boolean;
 }
 
 /**
- * PATCH /api/dishes/[id] → 改名 / 改备注 / 换餐次品类 / 归档恢复
+ * PATCH /api/dishes/[id] → 改名 / 改备注 / 换餐次品类分类 / 归档恢复
  * DELETE /api/dishes/[id] → 真删除（已被点餐引用的会级联删掉对应条目）
  */
 export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }> }) {
@@ -30,12 +39,13 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }>
     name?: string;
     category?: unknown;
     kind?: unknown;
+    course?: unknown;
     note?: string;
     archived?: boolean;
   };
 
   const current = await one<DishRow>(
-    "SELECT id, name, category, kind, note, archived FROM dishes WHERE id = $1",
+    "SELECT id, name, category, kind, course, note, archived FROM dishes WHERE id = $1",
     [dishId],
   );
   if (!current) return bad("菜品不存在", 404);
@@ -46,6 +56,15 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }>
 
   const category = isCategory(body.category) ? body.category : current.category;
   const kind = isKind(body.kind) ? body.kind : current.kind;
+  // 改成甜点就清空分类；改成菜品时，没传 course 就保留原值
+  const course: CourseValue =
+    kind === "dessert"
+      ? ""
+      : body.course === undefined
+        ? courseOf(current.kind, current.course)
+        : isCourse(body.course)
+          ? body.course
+          : "";
   const note = body.note !== undefined ? body.note.trim() : current.note;
   const archived = typeof body.archived === "boolean" ? body.archived : current.archived;
 
@@ -56,10 +75,11 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }>
   if (dup) return bad("同餐次下已经有这道菜了");
 
   const dish = await one<DishRow>(
-    `UPDATE dishes SET name = $2, category = $3, kind = $4, note = $5, archived = $6
+    `UPDATE dishes SET name = $2, category = $3, kind = $4, course = $5, note = $6,
+                       archived = $7
       WHERE id = $1
-      RETURNING id, name, category, kind, note, archived`,
-    [dishId, name, category, kind, note, archived],
+      RETURNING id, name, category, kind, course, note, archived`,
+    [dishId, name, category, kind, course, note, archived],
   );
   return NextResponse.json({ dish });
 }

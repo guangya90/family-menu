@@ -2,9 +2,11 @@
 
 import { useEffect, useMemo, useState } from "react";
 import type { Category, Dish } from "@/lib/types";
+import { groupByCourse } from "@/lib/client";
 
 /**
- * 某一餐的选菜抽屉：菜品 + 甜点两段，多选，搜索，确定后回传。
+ * 某一餐的选菜抽屉：菜品按二级分类分段（主食/素菜/荤菜/汤品）+ 甜点，
+ * 全部可多选，支持搜索，确定后回传。
  */
 export default function DishPickerSheet({
   open,
@@ -46,9 +48,14 @@ export default function DishPickerSheet({
 
   const dishList = filtered.filter((d) => d.kind === "dish");
   const dessertList = filtered.filter((d) => d.kind === "dessert");
+  const courseBuckets = useMemo(() => groupByCourse(dishList), [dishList]);
 
   function toggle(id: number) {
     setPicked((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id]));
+  }
+
+  function pickAll(ids: number[]) {
+    setPicked((p) => Array.from(new Set([...p, ...ids])));
   }
 
   if (!open) return null;
@@ -61,7 +68,7 @@ export default function DishPickerSheet({
           <div>
             <div className="text-[15px] font-semibold">选{title}</div>
             <div className="mt-0.5 text-xs text-ink-soft">
-              可多选，菜品和甜点分开挑
+              可多选，按主食 / 素菜 / 荤菜 / 汤品 / 甜点分开挑
             </div>
           </div>
           <button
@@ -83,21 +90,33 @@ export default function DishPickerSheet({
         </div>
 
         <div className="scrollbar-thin flex-1 overflow-y-auto px-5 pb-4 pt-4">
-          <Section
-            label="菜品"
-            emoji="🍳"
-            items={dishList}
-            picked={picked}
-            onToggle={toggle}
-            onPickAll={(ids) => setPicked((p) => Array.from(new Set([...p, ...ids])))}
-          />
+          {courseBuckets.map((b) => (
+            <Section
+              key={b.course || "loose"}
+              label={b.label}
+              emoji={b.icon}
+              items={b.dishes}
+              picked={picked}
+              onToggle={toggle}
+              onPickAll={pickAll}
+            />
+          ))}
+
+          {dishList.length === 0 && (
+            <div className="mb-5">
+              <p className="rounded-xl border border-dashed border-line px-3 py-4 text-center text-xs text-ink-soft/70">
+                这一餐还没有菜品，去「菜品库」里加几道
+              </p>
+            </div>
+          )}
+
           <Section
             label="甜点"
             emoji="🍮"
             items={dessertList}
             picked={picked}
             onToggle={toggle}
-            onPickAll={(ids) => setPicked((p) => Array.from(new Set([...p, ...ids])))}
+            onPickAll={pickAll}
           />
         </div>
 

@@ -1,10 +1,34 @@
 import { query } from "./db";
-import { CATEGORIES, CATEGORY_LABEL, type Category } from "./types";
+import { CATEGORIES, CATEGORY_LABEL, COURSES, COURSE_LABEL, type Category, type CourseValue } from "./types";
+
+export interface PlanItem {
+  name: string;
+  course: CourseValue;
+}
 
 export interface DayPlanRow {
   category: Category;
   note: string;
-  items: string[];
+  items: PlanItem[];
+}
+
+/** 按二级分类分组，顺序固定；空组不返回 */
+function groupItems(items: PlanItem[]): Array<{ course: CourseValue; label: string; names: string[] }> {
+  const buckets = COURSES.map((c) => ({
+    course: c as CourseValue,
+    label: COURSE_LABEL[c] as string,
+    names: [] as string[],
+  }));
+  const loose = { course: "" as CourseValue, label: "未分类", names: [] as string[] };
+
+  for (const it of items) {
+    const hit = buckets.find((b) => b.course === it.course);
+    (hit ?? loose).names.push(it.name);
+  }
+
+  const out = buckets.filter((b) => b.names.length > 0);
+  if (loose.names.length > 0) out.push(loose);
+  return out;
 }
 
 /** 读某成员某一天的点餐结果 */
@@ -14,13 +38,14 @@ export async function loadDay(memberId: number, date: string) {
     note: string;
     dish_name: string | null;
     kind: string | null;
+    course: string | null;
   }>(
-    `SELECT p.category, p.note, d.name AS dish_name, d.kind
+    `SELECT p.category, p.note, d.name AS dish_name, d.kind, d.course
        FROM meal_plans p
        LEFT JOIN meal_plan_items i ON i.plan_id = p.id
        LEFT JOIN dishes d ON d.id = i.dish_id
       WHERE p.member_id = $1 AND p.plan_date = $2
-      ORDER BY p.category, d.kind DESC, d.name`,
+      ORDER BY p.category, d.kind DESC, d.course, d.name`,
     [memberId, date],
   );
 
@@ -29,12 +54,22 @@ export async function loadDay(memberId: number, date: string) {
     if (!map.has(r.category)) {
       map.set(r.category, { category: r.category, note: r.note, items: [] });
     }
-    if (r.dish_name) map.get(r.category)!.items.push(r.dish_name);
+    if (r.dish_name) {
+      // 甜点恒为 ""，不参与二级分类
+      const course: CourseValue =
+        r.kind === "dessert" ? "" : ((r.course ?? "") as CourseValue);
+      map.get(r.category)!.items.push({ name: r.dish_name, course });
+    }
   }
   return map;
 }
 
-/** 把一天的点餐写成人类可读的推送文本 */
+/**
+ * 把一天的点餐写成人类可读的推送文本。
+ *
+ * 一餐里跨了多个二级分类时分行写（主食/荤菜/素菜/汤品/甜点），
+ * 只有一类时就压成一行，免得手机上占一屏。
+ */
 export function renderMessage(params: {
   memberName: string;
   date: string;
@@ -54,7 +89,15 @@ export function renderMessage(params: {
       continue;
     }
     hasAny = true;
-    lines.push(`**${CATEGORY_LABEL[cat]}**：${plan.items.join("、")}`);
+    const groups = groupItems(plan.items);
+    if (groups.length === 1) {
+      lines.push(`**${CATEGORY_LABEL[cat]}**：${groups[0].names.join("、")}`);
+    } else {
+      lines.push(`**${CATEGORY_LABEL[cat]}**`);
+      for (const g of groups) {
+        lines.push(`- ${g.label}：${g.names.join("、")}`);
+      }
+    }
     if (plan.note.trim()) lines.push(`> 备注：${plan.note.trim()}`);
   }
 
@@ -75,23 +118,29 @@ export async function loadDayForAll(date: string) {
     member_name: string;
     category: Category;
     dish_name: string | null;
+    kind: string | null;
+    course: string | null;
   }>(
-    `SELECT m.name AS member_name, p.category, d.name AS dish_name
+    `SELECT m.name AS member_name, p.category, d.name AS dish_name, d.kind, d.course
        FROM meal_plans p
        JOIN members m ON m.id = p.member_id
        LEFT JOIN meal_plan_items i ON i.plan_id = p.id
        LEFT JOIN dishes d ON d.id = i.dish_id
       WHERE p.plan_date = $1
-      ORDER BY m.name, p.category, d.name`,
+      ORDER BY m.name, p.category, d.kind DESC, d.course, d.name`,
     [date],
   );
 
-  const byMember = new Map<string, Map<Category, string[]>>();
+  const byMember = new Map<string, Map<Category, PlanItem[]>>();
   for (const r of rows) {
     if (!byMember.has(r.member_name)) byMember.set(r.member_name, new Map());
     const meals = byMember.get(r.member_name)!;
     if (!meals.has(r.category)) meals.set(r.category, []);
-    if (r.dish_name) meals.get(r.category)!.push(r.dish_name);
+    if (r.dish_name) {
+      const course: CourseValue =
+        r.kind === "dessert" ? "" : ((r.course ?? "") as CourseValue);
+      meals.get(r.category)!.push({ name: r.dish_name, course });
+    }
   }
   return byMember;
 }

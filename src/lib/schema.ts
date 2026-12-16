@@ -20,6 +20,7 @@ CREATE TABLE IF NOT EXISTS dishes (
   name        TEXT NOT NULL,
   category    TEXT NOT NULL CHECK (category IN ('breakfast', 'lunch', 'dinner')),
   kind        TEXT NOT NULL CHECK (kind IN ('dish', 'dessert')),
+  course      TEXT NOT NULL DEFAULT '',
   note        TEXT NOT NULL DEFAULT '',
   archived    BOOLEAN NOT NULL DEFAULT FALSE,
   created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
@@ -27,6 +28,15 @@ CREATE TABLE IF NOT EXISTS dishes (
 );
 
 CREATE INDEX IF NOT EXISTS dishes_lookup ON dishes (category, kind, archived);
+
+-- 二级分类（主食/素菜/荤菜/汤品）。甜点不参与，存空串。
+-- 老库已经有 dishes 表，CREATE TABLE IF NOT EXISTS 不会补列，
+-- 所以这里单独 ALTER；PG 不支持在 CREATE TABLE 里写 IF NOT EXISTS 的列。
+ALTER TABLE dishes ADD COLUMN IF NOT EXISTS course TEXT NOT NULL DEFAULT '';
+ALTER TABLE dishes DROP CONSTRAINT IF EXISTS dishes_course_check;
+ALTER TABLE dishes ADD CONSTRAINT dishes_course_check
+  CHECK (course IN ('', 'staple', 'veg', 'meat', 'soup'));
+CREATE INDEX IF NOT EXISTS dishes_course ON dishes (category, kind, course, archived);
 
 -- 每个成员 × 每天 × 每餐 一条；只选了一餐就只会有那一条
 CREATE TABLE IF NOT EXISTS meal_plans (

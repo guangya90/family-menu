@@ -3,6 +3,15 @@
 export type Category = "breakfast" | "lunch" | "dinner";
 export type Kind = "dish" | "dessert";
 
+/**
+ * 菜品下的第二级分类。只对 kind = "dish" 生效；
+ * 甜点本身就是一类，course 存空串。
+ */
+export type Course = "staple" | "veg" | "meat" | "soup";
+
+/** 存进库里的 course：甜点是 "" */
+export type CourseValue = Course | "";
+
 export const CATEGORIES: Category[] = ["breakfast", "lunch", "dinner"];
 
 export const CATEGORY_LABEL: Record<Category, string> = {
@@ -19,6 +28,23 @@ export const KIND_LABEL: Record<Kind, string> = {
   dessert: "甜点",
 };
 
+/** 展示顺序：先主食，再菜，最后汤 */
+export const COURSES: Course[] = ["staple", "veg", "meat", "soup"];
+
+export const COURSE_LABEL: Record<Course, string> = {
+  staple: "主食",
+  veg: "素菜",
+  meat: "荤菜",
+  soup: "汤品",
+};
+
+export const COURSE_ICON: Record<Course, string> = {
+  staple: "🍚",
+  veg: "🥬",
+  meat: "🍖",
+  soup: "🍲",
+};
+
 export function isCategory(v: unknown): v is Category {
   return v === "breakfast" || v === "lunch" || v === "dinner";
 }
@@ -27,11 +53,25 @@ export function isKind(v: unknown): v is Kind {
   return v === "dish" || v === "dessert";
 }
 
+export function isCourse(v: unknown): v is Course {
+  return v === "staple" || v === "veg" || v === "meat" || v === "soup";
+}
+
+/**
+ * 把库里的 course 归一：甜点永远是空，菜品非法值当空（未分类）。
+ * 老数据在回填前会是空串，界面按「未分类」兜底，不会报错。
+ */
+export function courseOf(kind: Kind, course: unknown): CourseValue {
+  if (kind === "dessert") return "";
+  return isCourse(course) ? course : "";
+}
+
 export interface Dish {
   id: number;
   name: string;
   category: Category;
   kind: Kind;
+  course: CourseValue;
   note: string;
   archived: boolean;
 }

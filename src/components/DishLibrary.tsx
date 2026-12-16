@@ -1,8 +1,16 @@
 "use client";
 
 import { useState } from "react";
-import type { Category, Dish, Kind } from "@/lib/types";
-import { CAT_ICON, CAT_LABEL, KIND_LABEL } from "@/lib/client";
+import type { Category, Course, CourseValue, Dish, Kind } from "@/lib/types";
+import {
+  CAT_ICON,
+  CAT_LABEL,
+  COURSES,
+  COURSE_ICON,
+  COURSE_LABEL,
+  KIND_LABEL,
+  groupByCourse,
+} from "@/lib/client";
 
 const CATS: Category[] = ["breakfast", "lunch", "dinner"];
 
@@ -17,16 +25,23 @@ export default function DishLibrary({
 }) {
   const [cat, setCat] = useState<Category>("breakfast");
   const [kind, setKind] = useState<Kind>("dish");
+  /** null = 全部；只在 kind = dish 时有意义 */
+  const [course, setCourse] = useState<CourseValue | null>(null);
   const [q, setQ] = useState("");
   const [adding, setAdding] = useState("");
+  /** 添加时选的分类，跟着 tab 走 */
+  const [addCourse, setAddCourse] = useState<CourseValue>("staple");
   const [editing, setEditing] = useState<Dish | null>(null);
   const [busy, setBusy] = useState(false);
 
-  const list = dishes
-    .filter((d) => d.category === cat && d.kind === kind)
-    .filter((d) => (q.trim() ? d.name.includes(q.trim()) : true));
+  const inCat = dishes.filter((d) => d.category === cat && d.kind === kind);
+  const scoped =
+    kind === "dish" && course ? inCat.filter((d) => d.course === course) : inCat;
+  const list = q.trim() ? scoped.filter((d) => d.name.includes(q.trim())) : scoped;
+  const buckets = groupByCourse(list);
 
-  const total = dishes.filter((d) => d.category === cat && d.kind === kind).length;
+  /** 当前应该存进库的分类：甜点恒为空 */
+  const effectiveCourse: CourseValue = kind === "dessert" ? "" : addCourse;
 
   async function add() {
     const name = adding.trim();
@@ -36,7 +51,7 @@ export default function DishLibrary({
       const res = await fetch("/api/dishes", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name, category: cat, kind }),
+        body: JSON.stringify({ name, category: cat, kind, course: effectiveCourse }),
       });
       const data = await res.json();
       if (!res.ok) {
@@ -45,7 +60,12 @@ export default function DishLibrary({
       }
       setAdding("");
       await onReload();
-      notify(data.revived ? `已恢复「${name}」` : `已添加「${name}」`);
+      const where = kind === "dessert" ? "" : COURSE_LABEL[effectiveCourse as Course];
+      notify(
+        data.revived
+          ? `已恢复「${name}」`
+          : `已添加「${name}」${where ? ` · ${where}` : ""}`,
+      );
     } finally {
       setBusy(false);
     }
@@ -98,7 +118,8 @@ export default function DishLibrary({
         </p>
       </header>
 
-      <div className="mb-4 flex flex-wrap items-center gap-2">
+      {/* 第一级：餐次 */}
+      <div className="mb-2 flex flex-wrap items-center gap-2">
         <div className="flex rounded-xl border border-line bg-paper p-1">
           {CATS.map((c) => (
             <button
@@ -116,7 +137,10 @@ export default function DishLibrary({
           {(["dish", "dessert"] as Kind[]).map((k) => (
             <button
               key={k}
-              onClick={() => setKind(k)}
+              onClick={() => {
+                setKind(k);
+                setCourse(null);
+              }}
               className={`rounded-lg px-3 py-1.5 text-sm transition ${
                 kind === k ? "bg-leaf text-white" : "text-ink-soft hover:text-ink"
               }`}
@@ -125,19 +149,56 @@ export default function DishLibrary({
             </button>
           ))}
         </div>
-        <span className="ml-auto text-xs text-ink-soft/70">{total} 道</span>
+        <span className="ml-auto text-xs text-ink-soft/70">{scoped.length} 道</span>
       </div>
 
-      <div className="mb-3 flex gap-2">
+      {/* 第二级：主食/素菜/荤菜/汤品（甜点没有这一层） */}
+      {kind === "dish" && (
+        <div className="mb-4 flex flex-wrap gap-1.5">
+          <Chip on={course === null} onClick={() => setCourse(null)}>
+            全部
+          </Chip>
+          {COURSES.map((c) => {
+            const n = inCat.filter((d) => d.course === c).length;
+            return (
+              <Chip key={c} on={course === c} onClick={() => setCourse(c)}>
+                {COURSE_ICON[c]} {COURSE_LABEL[c]}
+                <span className={course === c ? "text-white/60" : "text-ink-soft/45"}>
+                  {" "}
+                  {n}
+                </span>
+              </Chip>
+            );
+          })}
+          {inCat.some((d) => !d.course) && (
+            <Chip on={course === ""} onClick={() => setCourse("")}>
+              未分类
+              <span className={course === "" ? "text-white/60" : "text-ink-soft/45"}>
+                {" "}
+                {inCat.filter((d) => !d.course).length}
+              </span>
+            </Chip>
+          )}
+        </div>
+      )}
+
+      {kind === "dessert" && <div className="mb-4" />}
+
+      {/* 添加区：菜品要选分类 */}
+      <div className="mb-3 flex flex-wrap gap-2">
         <input
           value={adding}
           onChange={(e) => setAdding(e.target.value)}
           onKeyDown={(e) => {
             if (e.key === "Enter") void add();
           }}
-          placeholder={`加一道${CAT_LABEL[cat]}${KIND_LABEL[kind]}…`}
+          placeholder={
+            kind === "dessert"
+              ? `加一道${CAT_LABEL[cat]}甜点…`
+              : `加一道${CAT_LABEL[cat]}${COURSE_LABEL[addCourse as Course] ?? "菜"}…`
+          }
           maxLength={30}
-          className="flex-1 rounded-xl border border-line bg-paper px-4 py-2.5 text-sm outline-none transition focus:border-clay focus:ring-2 focus:ring-clay/15"
+          className="min-w-0 flex-1 rounded-xl border border-line bg-paper px-4 py-2.5 text-sm outline-none transition focus:border-clay focus:ring-2 focus:ring-clay/15"
         />
         <button
           onClick={() => void add()}
@@ -148,7 +209,23 @@ export default function DishLibrary({
         </button>
       </div>
 
-      {total > 6 && (
+      {kind === "dish" && (
+        <div className="mb-4 flex flex-wrap items-center gap-1.5 rounded-xl border border-line bg-cream/40 px-2.5 py-2">
+          <span className="text-[11px] text-ink-soft/70">加到</span>
+          {COURSES.map((c) => (
+            <Chip
+              key={c}
+              small
+              on={addCourse === c}
+              onClick={() => setAddCourse(c)}
+            >
+              {COURSE_ICON[c]} {COURSE_LABEL[c]}
+            </Chip>
+          ))}
+        </div>
+      )}
+
+      {scoped.length > 6 && (
         <input
           value={q}
           onChange={(e) => setQ(e.target.value)}
@@ -159,34 +236,49 @@ export default function DishLibrary({
 
       {list.length === 0 ? (
         <p className="rounded-2xl border border-dashed border-line py-12 text-center text-sm text-ink-soft/60">
-          {q ? "没有匹配的菜" : `还没有${CAT_LABEL[cat]}${KIND_LABEL[kind]}，上面加一道`}
+          {q
+            ? "没有匹配的菜"
+            : kind === "dessert"
+              ? `还没有${CAT_LABEL[cat]}甜点，上面加一道`
+              : `还没有${CAT_LABEL[cat]}${course ? COURSE_LABEL[course as Course] : "菜"}，上面加一道`}
         </p>
       ) : (
-        <ul className="divide-y divide-line overflow-hidden rounded-2xl border border-line bg-paper">
-          {list.map((d) => (
-            <li key={d.id} className="flex items-center gap-3 px-4 py-3">
-              <span className="text-sm">{CAT_ICON[d.category]}</span>
-              <div className="min-w-0 flex-1">
-                <div className="truncate text-[15px]">{d.name}</div>
-                {d.note && (
-                  <div className="truncate text-xs text-ink-soft/70">{d.note}</div>
-                )}
+        <div className="space-y-4">
+          {buckets.map((b) => (
+            <section key={b.course || "loose"}>
+              <div className="mb-1.5 flex items-center gap-1.5 px-1 text-xs font-medium text-ink-soft">
+                <span>{b.icon}</span>
+                <span>{b.label}</span>
+                <span className="text-ink-soft/45">· {b.dishes.length}</span>
               </div>
-              <button
-                onClick={() => setEditing(d)}
-                className="shrink-0 rounded-lg px-2.5 py-1 text-xs text-ink-soft transition hover:bg-cream hover:text-ink"
-              >
-                编辑
-              </button>
-              <button
-                onClick={() => void remove(d)}
-                className="shrink-0 rounded-lg px-2.5 py-1 text-xs text-ink-soft/60 transition hover:bg-red-50 hover:text-red-500"
-              >
-                删除
-              </button>
-            </li>
+              <ul className="divide-y divide-line overflow-hidden rounded-2xl border border-line bg-paper">
+                {b.dishes.map((d) => (
+                  <li key={d.id} className="flex items-center gap-3 px-4 py-3">
+                    <span className="text-sm">{CAT_ICON[d.category]}</span>
+                    <div className="min-w-0 flex-1">
+                      <div className="truncate text-[15px]">{d.name}</div>
+                      {d.note && (
+                        <div className="truncate text-xs text-ink-soft/70">{d.note}</div>
+                      )}
+                    </div>
+                    <button
+                      onClick={() => setEditing(d)}
+                      className="shrink-0 rounded-lg px-2.5 py-1 text-xs text-ink-soft transition hover:bg-cream hover:text-ink"
+                    >
+                      编辑
+                    </button>
+                    <button
+                      onClick={() => void remove(d)}
+                      className="shrink-0 rounded-lg px-2.5 py-1 text-xs text-ink-soft/60 transition hover:bg-red-50 hover:text-red-500"
+                    >
+                      删除
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </section>
           ))}
-        </ul>
+        </div>
       )}
 
       {editing && (
@@ -201,6 +293,33 @@ export default function DishLibrary({
         />
       )}
     </div>
+  );
+}
+
+function Chip({
+  on,
+  small,
+  onClick,
+  children,
+}: {
+  on: boolean;
+  small?: boolean;
+  onClick: () => void;
+  children: React.ReactNode;
+}) {
+  return (
+    <button
+      onClick={onClick}
+      className={`rounded-full border transition active:scale-95 ${
+        small ? "px-2.5 py-1 text-[11px]" : "px-3 py-1.5 text-xs"
+      } ${
+        on
+          ? "border-clay bg-clay text-white"
+          : "border-line bg-paper text-ink-soft hover:border-clay/40 hover:text-clay"
+      }`}
+    >
+      {children}
+    </button>
   );
 }
 
@@ -219,6 +338,7 @@ function EditDialog({
   const [note, setNote] = useState(dish.note);
   const [category, setCategory] = useState<Category>(dish.category);
   const [kind, setKind] = useState<Kind>(dish.kind);
+  const [course, setCourse] = useState<CourseValue>(dish.course);
 
   return (
     <div className="fixed inset-0 z-50 flex items-end justify-center sm:items-center">
@@ -260,7 +380,12 @@ function EditDialog({
             <Field label="品类">
               <select
                 value={kind}
-                onChange={(e) => setKind(e.target.value as Kind)}
+                onChange={(e) => {
+                  const k = e.target.value as Kind;
+                  setKind(k);
+                  if (k === "dessert") setCourse("");
+                  else if (!course) setCourse("staple");
+                }}
                 className="w-full rounded-xl border border-line bg-cream/40 px-3 py-2.5 text-sm outline-none focus:border-clay focus:bg-paper"
               >
                 <option value="dish">菜品</option>
@@ -268,6 +393,22 @@ function EditDialog({
               </select>
             </Field>
           </div>
+          {kind === "dish" && (
+            <Field label="分类">
+              <select
+                value={course}
+                onChange={(e) => setCourse(e.target.value as CourseValue)}
+                className="w-full rounded-xl border border-line bg-cream/40 px-3 py-2.5 text-sm outline-none focus:border-clay focus:bg-paper"
+              >
+                <option value="">未分类</option>
+                {COURSES.map((c) => (
+                  <option key={c} value={c}>
+                    {COURSE_LABEL[c]}
+                  </option>
+                ))}
+              </select>
+            </Field>
+          )}
         </div>
         <div className="mt-5 flex gap-3">
           <button
@@ -278,7 +419,15 @@ function EditDialog({
           </button>
           <button
             disabled={busy || !name.trim()}
-            onClick={() => void onSave({ name: name.trim(), note: note.trim(), category, kind })}
+            onClick={() =>
+              void onSave({
+                name: name.trim(),
+                note: note.trim(),
+                category,
+                kind,
+                course: kind === "dessert" ? "" : course,
+              })
+            }
             className="flex-1 rounded-xl bg-clay py-2.5 text-sm font-medium text-white transition active:scale-[0.98] disabled:opacity-40"
           >
             保存

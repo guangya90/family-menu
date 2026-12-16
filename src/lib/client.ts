@@ -1,7 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import type { Category, Dish, Kind } from "@/lib/types";
+import type { Category, Course, CourseValue, Dish, Kind } from "@/lib/types";
+import { COURSES, COURSE_ICON, COURSE_LABEL } from "@/lib/types";
 
 export const CAT_LABEL: Record<Category, string> = {
   breakfast: "早餐",
@@ -19,6 +20,44 @@ export const KIND_LABEL: Record<Kind, string> = {
   dish: "菜品",
   dessert: "甜点",
 };
+
+/** 二级分类的常量从 types 转出去，组件只 import client 一处 */
+export { COURSES, COURSE_ICON, COURSE_LABEL };
+
+export interface CourseBucket {
+  course: CourseValue;
+  label: string;
+  icon: string;
+  dishes: Dish[];
+}
+
+/**
+ * 把一组菜按二级分类分桶，顺序固定为 主食→素菜→荤菜→汤品→未分类。
+ * 空桶不返回，界面就不会出现一长串"还没有…"的占位。
+ */
+export function groupByCourse(dishes: Dish[]): CourseBucket[] {
+  const buckets: CourseBucket[] = COURSES.map((c: Course) => ({
+    course: c,
+    label: COURSE_LABEL[c],
+    icon: COURSE_ICON[c],
+    dishes: [] as Dish[],
+  }));
+  const loose: CourseBucket = {
+    course: "",
+    label: "未分类",
+    icon: "🍽️",
+    dishes: [] as Dish[],
+  };
+
+  for (const d of dishes) {
+    const hit = buckets.find((b) => b.course === d.course);
+    (hit ?? loose).dishes.push(d);
+  }
+
+  const out = buckets.filter((b) => b.dishes.length > 0);
+  if (loose.dishes.length > 0) out.push(loose);
+  return out;
+}
 
 export interface MealState {
   dishIds: number[];

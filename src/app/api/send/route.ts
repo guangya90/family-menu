@@ -3,7 +3,7 @@ import { query } from "@/lib/db";
 import { guard, bad } from "@/lib/api";
 import { loadDay, loadDayForAll, renderMessage } from "@/lib/plans";
 import { pushAll } from "@/lib/push";
-import { isValidDate } from "@/lib/types";
+import { CATEGORIES, CATEGORY_LABEL, isValidDate } from "@/lib/types";
 
 export const runtime = "nodejs";
 
@@ -34,9 +34,12 @@ export async function POST(req: Request) {
     const lines: string[] = [`### 🍽️ 全家点菜 · ${date}`, ""];
     for (const [name, meals] of byMember) {
       lines.push(`**${name}**`);
-      for (const [cat, items] of meals) {
-        const label = cat === "breakfast" ? "早餐" : cat === "lunch" ? "中餐" : "晚餐";
-        lines.push(`- ${label}：${items.length ? items.join("、") : "未选择"}`);
+      for (const cat of CATEGORIES) {
+        const items = meals.get(cat) ?? [];
+        const names = items.map((i) => i.name);
+        lines.push(
+          `- ${CATEGORY_LABEL[cat]}：${names.length ? names.join("、") : "未选择"}`,
+        );
       }
       lines.push("");
     }

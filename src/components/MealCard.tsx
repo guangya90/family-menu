@@ -1,7 +1,7 @@
 "use client";
 
 import type { Category, Dish } from "@/lib/types";
-import { CAT_ICON, CAT_LABEL, type MealState } from "@/lib/client";
+import { COURSE_ICON, CAT_ICON, CAT_LABEL, groupByCourse, type MealState } from "@/lib/client";
 
 export default function MealCard({
   category,
@@ -20,7 +20,7 @@ export default function MealCard({
   const note = meal?.note ?? "";
   const byId = new Map(dishes.map((d) => [d.id, d]));
   const chosen = ids.map((id) => byId.get(id)).filter((d): d is Dish => !!d);
-  const dishNames = chosen.filter((d) => d.kind === "dish");
+  const dishRows = groupByCourse(chosen.filter((d) => d.kind === "dish"));
   const dessertNames = chosen.filter((d) => d.kind === "dessert");
 
   function remove(id: number) {
@@ -61,12 +61,18 @@ export default function MealCard({
           还没选{ CAT_LABEL[category] }，点这里挑菜
         </button>
       ) : (
-        <div className="flex-1 space-y-2.5">
-          {dishNames.length > 0 && (
-            <Row label="菜品" items={dishNames} onRemove={remove} />
-          )}
+        <div className="flex-1 space-y-2">
+          {dishRows.map((b) => (
+            <Row
+              key={b.course || "loose"}
+              label={b.label}
+              icon={b.icon}
+              items={b.dishes}
+              onRemove={remove}
+            />
+          ))}
           {dessertNames.length > 0 && (
-            <Row label="甜点" items={dessertNames} onRemove={remove} tone="leaf" />
+            <Row label="甜点" icon="🍮" items={dessertNames} onRemove={remove} tone="leaf" />
           )}
         </div>
       )}
@@ -84,11 +90,13 @@ export default function MealCard({
 
 function Row({
   label,
+  icon,
   items,
   onRemove,
   tone = "clay",
 }: {
   label: string;
+  icon: string;
   items: Dish[];
   onRemove: (id: number) => void;
   tone?: "clay" | "leaf";
@@ -99,7 +107,9 @@ function Row({
       : "bg-clay-soft text-clay border-clay/20";
   return (
     <div className="flex items-start gap-2">
-      <span className="mt-1.5 w-7 shrink-0 text-[11px] text-ink-soft/60">{label}</span>
+      <span className="mt-1 w-12 shrink-0 text-[11px] leading-5 text-ink-soft/60">
+        {icon} {label}
+      </span>
       <div className="flex flex-wrap gap-1.5">
         {items.map((d) => (
           <span

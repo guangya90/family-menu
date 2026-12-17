@@ -8,6 +8,8 @@
  * 这样本地不需要装 Postgres/Docker，也能用一模一样的 SQL 和类型。
  */
 
+import { isDeployed } from "./env";
+
 export type Row = Record<string, unknown>;
 
 export interface QueryResult<T = Row> {
@@ -43,23 +45,9 @@ function hasDatabaseUrl() {
 /**
  * 是否跑在线上（Serverless / 容器）而不是本机 `next dev`。
  *
- * 别再用 `process.env.VERCEL`：它只在 Vercel 存在，迁到 EdgeOne 后为 undefined，
- * 会把线上误判成本地 → 走 PGlite → 数据写到只读的代码目录，表现为"能登录但数据消失"。
- * 这里用一组与平台无关的信号：只要命中任一，就认为在线上。
+ * 判断逻辑抽在 ./env，理由见那个文件的注释：不能用 `process.env.VERCEL`，
+ * 否则迁到 EdgeOne 后线上会被误判成本地，走 PGlite 把数据写进只读目录。
  */
-function isDeployed(): boolean {
-  const env = process.env;
-  // 逃生口：本地想用 `next start` 跑生产构建时，显式允许 PGlite
-  if (env.ALLOW_PGLITE === "1" || env.ALLOW_PGLITE === "true") return false;
-  if (env.NODE_ENV === "production") return true;
-  // 各平台自带的标识，命中即为线上
-  if (env.VERCEL || env.EO_ENV || env.EDGEONE_ENV || env.TENCENTCLOUD_RUNENV) return true;
-  // AWS Lambda（Vercel / Netlify / EdgeOne 的部分函数底层都可能是）
-  if (env.AWS_LAMBDA_FUNCTION_NAME || env.AWS_EXECUTION_ENV) return true;
-  // Serverless 通用的只读代码目录
-  if (env.LAMBDA_TASK_ROOT) return true;
-  return false;
-}
 
 async function createPgDriver(): Promise<Driver> {
   const { Pool } = await import("pg");

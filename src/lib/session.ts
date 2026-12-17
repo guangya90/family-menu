@@ -1,12 +1,24 @@
 import { createHmac, timingSafeEqual, randomBytes, scryptSync } from "node:crypto";
 import { cookies } from "next/headers";
+import { isDeployed } from "./env";
 
 const COOKIE = "fm_session";
 const MAX_AGE = 60 * 60 * 24 * 180; // 半年，家里自己用不需要频繁登录
 
 function secret() {
-  // 没配 SESSION_SECRET 时退化为固定值，本地开发够用；生产请在 Vercel 配一个随机串
-  return process.env.SESSION_SECRET || "family-menu-dev-secret";
+  const fromEnv = process.env.SESSION_SECRET?.trim();
+  if (fromEnv) return fromEnv;
+
+  // 没有 SESSION_SECRET 时不能再用固定字符串兜底：那是公开在仓库里的值，
+  // 任何人都能照着签一个 memberId 的 cookie 冒充家人登录。
+  // 本地开发沿用固定值（方便热重载不失效），线上直接报错，逼部署方去配。
+  if (isDeployed()) {
+    throw new Error(
+      "线上缺少 SESSION_SECRET：请在部署平台的环境变量里配置一个随机串，" +
+        '可用 node -e "console.log(require(\'crypto\').randomBytes(32).toString(\'base64url\'))" 生成',
+    );
+  }
+  return "family-menu-dev-secret";
 }
 
 function sign(payload: string) {

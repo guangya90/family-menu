@@ -1,4 +1,4 @@
-﻿{
+{
   "$schema": "https://pages.edgeone.ai/schema/edgeone.json",
   "installCommand": "npm ci",
   "buildCommand": "npm run build",

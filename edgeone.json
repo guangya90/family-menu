@@ -1,9 +1,9 @@
-{
+﻿{
   "$schema": "https://pages.edgeone.ai/schema/edgeone.json",
   "installCommand": "npm ci",
   "buildCommand": "npm run build",
   "outputDirectory": ".next",
-  "nodeVersion": "22.13.0",
+  "nodeVersion": "22.19.0",
   "cloudFunctions": {
     "externalNodeModules": ["pg", "nodemailer"],
     "maxDuration": 60

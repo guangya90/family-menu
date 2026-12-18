@@ -32,11 +32,12 @@ yarn-error.log*
 
 # env files (can opt-in for committing if needed)
 .env*
+!.env.example
 
 # vercel
 .vercel
 
-# 本地 PGlite 数据目录（本地开发的数据库文件，不进版本库）
+# 本地 PGlite 数据目录（本地开发用，不进版本库）
 /.data/
 
 # 走查截图
@@ -46,15 +47,13 @@ yarn-error.log*
 *.tsbuildinfo
 next-env.d.ts
 
-.vercel
-
-# 本地密钥不提交，但配置模板要跟着仓库走
-.env
-.env.*
-!.env.example
-
 # Tencent Cloud EdgeOne
-.env
 .edgeone/*
 .tef_dist/*
-  
+
+# 线上走查留下的临时文件（cookie 罐、抓下来的页面、请求体）
+cookies.txt
+page.html
+login-out*.txt
+reg.json
+tmp.json

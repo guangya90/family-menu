@@ -1,9 +1,0 @@
-[90m[cli][0m Jumping to login page...
-[90m[cli][0m Please come back after login.
-If the browser does not open automatically, please visit:
-https://cloud.tencent.com/login?s_url=https%3A%2F%2Fedgeone.cloud.tencent.com%2Fmakers%2Fcli-login%3Fp%3D1024%26from%3Dconsole%26region%3Dchina%26state%3Df2ec2478-9a31-41fd-8609-0dbe7b4fd05b
-{"status":"waiting","loginUrl":"https://cloud.tencent.com/login?s_url=https%3A%2F%2Fedgeone.cloud.tencent.com%2Fmakers%2Fcli-login%3Fp%3D1024%26from%3Dconsole%26region%3Dchina%26state%3Df2ec2478-9a31-41fd-8609-0dbe7b4fd05b"}
-[90m[cli][0m Makers is not enabled for this account. Activating...
-[90m[cli][0m Waiting for the Makers zone to be created...
-[90m[cli][0m[31m[✘] [0mMakers zone creation failed.
-Check the zone in the Makers console, then run `edgeone login` again.

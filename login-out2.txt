@@ -1,0 +1,12 @@
+[90m[cli][0m Jumping to login page...
+[90m[cli][0m Please come back after login.
+If the browser does not open automatically, please visit:
+https://edgeone.ai/login?s_url=https%3A%2F%2Fedgeone.tencentcloud.com%2Fmakers%2Fcli-login%3Fp%3D1024%26from%3Dconsole%26region%3Dglobal%26state%3D3de0ffc1-457b-4c38-b98a-7471e89e5aac
+{"status":"waiting","loginUrl":"https://edgeone.ai/login?s_url=https%3A%2F%2Fedgeone.tencentcloud.com%2Fmakers%2Fcli-login%3Fp%3D1024%26from%3Dconsole%26region%3Dglobal%26state%3D3de0ffc1-457b-4c38-b98a-7471e89e5aac"}
+[90m[cli][0m Makers is not enabled for this account. Activating...
+[90m[cli][0m Waiting for the Makers zone to be created...
+[90m[cli][0m Zone: makers-workspace (zone-3yqzx1h96fo3) · Free · Active
+[90m[cli][0m[32m[✔] [0mZone selected: makers-workspace (zone-3yqzx1h96fo3) · Free · Active
+{"status":"success","workspaceId":"zone-3yqzx1h96fo3","workspaceName":"makers-workspace"}
+[90m[cli][0m[32m[✔] [0m.gitignore updated!
+[90m[cli][0m[32m[✔] [0mLogin successfully!

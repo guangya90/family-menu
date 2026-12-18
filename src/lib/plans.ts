@@ -4,6 +4,8 @@ import { CATEGORIES, CATEGORY_LABEL, COURSES, COURSE_LABEL, type Category, type 
 export interface PlanItem {
   name: string;
   course: CourseValue;
+  /** 甜点单独成行，不混进「未分类」 */
+  dessert?: boolean;
 }
 
 export interface DayPlanRow {
@@ -12,7 +14,12 @@ export interface DayPlanRow {
   items: PlanItem[];
 }
 
-/** 按二级分类分组，顺序固定；空组不返回 */
+/**
+ * 按二级分类分组，顺序固定：主食 → 素菜 → 荤菜 → 汤品 → 未分类 → 甜点。
+ *
+ * 甜点必须排在最后并且单独一行：甜点的 course 恒为空串，
+ * 早先直接丢进「未分类」会让推送文案出现「未分类：豆沙包」这种读起来像出错的描述。
+ */
 function groupItems(items: PlanItem[]): Array<{ course: CourseValue; label: string; names: string[] }> {
   const buckets = COURSES.map((c) => ({
     course: c as CourseValue,
@@ -20,14 +27,20 @@ function groupItems(items: PlanItem[]): Array<{ course: CourseValue; label: stri
     names: [] as string[],
   }));
   const loose = { course: "" as CourseValue, label: "未分类", names: [] as string[] };
+  const dessert = { course: "" as CourseValue, label: "甜点", names: [] as string[] };
 
   for (const it of items) {
+    if (it.dessert) {
+      dessert.names.push(it.name);
+      continue;
+    }
     const hit = buckets.find((b) => b.course === it.course);
     (hit ?? loose).names.push(it.name);
   }
 
   const out = buckets.filter((b) => b.names.length > 0);
   if (loose.names.length > 0) out.push(loose);
+  if (dessert.names.length > 0) out.push(dessert);
   return out;
 }
 
@@ -55,10 +68,10 @@ export async function loadDay(memberId: number, date: string) {
       map.set(r.category, { category: r.category, note: r.note, items: [] });
     }
     if (r.dish_name) {
-      // 甜点恒为 ""，不参与二级分类
-      const course: CourseValue =
-        r.kind === "dessert" ? "" : ((r.course ?? "") as CourseValue);
-      map.get(r.category)!.items.push({ name: r.dish_name, course });
+      // 甜点恒为 ""，不参与二级分类，用 dessert 标记让它单独成行
+      const isDessert = r.kind === "dessert";
+      const course: CourseValue = isDessert ? "" : ((r.course ?? "") as CourseValue);
+      map.get(r.category)!.items.push({ name: r.dish_name, course, dessert: isDessert });
     }
   }
   return map;
@@ -89,14 +102,12 @@ export function renderMessage(params: {
       continue;
     }
     hasAny = true;
-    const groups = groupItems(plan.items);
-    if (groups.length === 1) {
-      lines.push(`**${CATEGORY_LABEL[cat]}**：${groups[0].names.join("、")}`);
+    const rows = renderMealLines(plan.items);
+    if (rows.length === 1) {
+      lines.push(`**${CATEGORY_LABEL[cat]}**：${rows[0]}`);
     } else {
       lines.push(`**${CATEGORY_LABEL[cat]}**`);
-      for (const g of groups) {
-        lines.push(`- ${g.label}：${g.names.join("、")}`);
-      }
+      for (const row of rows) lines.push(`- ${row}`);
     }
     if (plan.note.trim()) lines.push(`> 备注：${plan.note.trim()}`);
   }
@@ -110,6 +121,17 @@ export function renderMessage(params: {
   }
 
   return { subject: `${memberName} 的点菜 ${date}`, text: lines.join("\n") };
+}
+
+/**
+ * 把一餐的菜压成一行（只有一类）或分行（跨类）。
+ * 推送和全家汇总共用，避免两处文案长得不一样。
+ */
+export function renderMealLines(items: PlanItem[]): string[] {
+  const groups = groupItems(items);
+  if (groups.length === 0) return [];
+  if (groups.length === 1) return [groups[0].names.join("、")];
+  return groups.map((g) => `${g.label}：${g.names.join("、")}`);
 }
 
 /** 全家人某一天的汇总（发送时可选） */
@@ -137,9 +159,9 @@ export async function loadDayForAll(date: string) {
     const meals = byMember.get(r.member_name)!;
     if (!meals.has(r.category)) meals.set(r.category, []);
     if (r.dish_name) {
-      const course: CourseValue =
-        r.kind === "dessert" ? "" : ((r.course ?? "") as CourseValue);
-      meals.get(r.category)!.push({ name: r.dish_name, course });
+      const isDessert = r.kind === "dessert";
+      const course: CourseValue = isDessert ? "" : ((r.course ?? "") as CourseValue);
+      meals.get(r.category)!.push({ name: r.dish_name, course, dessert: isDessert });
     }
   }
   return byMember;

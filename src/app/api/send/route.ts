@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { query } from "@/lib/db";
 import { guard, bad } from "@/lib/api";
-import { loadDay, loadDayForAll, renderMessage } from "@/lib/plans";
+import { loadDay, loadDayForAll, renderMealLines, renderMessage } from "@/lib/plans";
 import { pushAll } from "@/lib/push";
 import { CATEGORIES, CATEGORY_LABEL, isValidDate } from "@/lib/types";
 
@@ -40,10 +40,18 @@ export async function POST(req: Request) {
       lines.push(`**${name}**`);
       for (const cat of CATEGORIES) {
         const items = meals.get(cat) ?? [];
-        const names = items.map((i) => i.name);
-        lines.push(
-          `- ${CATEGORY_LABEL[cat]}：${names.length ? names.join("、") : "未选择"}`,
-        );
+        if (items.length === 0) {
+          lines.push(`- ${CATEGORY_LABEL[cat]}：未选择`);
+          continue;
+        }
+        const rows = renderMealLines(items);
+        // 只有一类时跟餐次名同一行，跨类时另起子行，保持和单人推送一致的排版
+        if (rows.length === 1) {
+          lines.push(`- ${CATEGORY_LABEL[cat]}：${rows[0]}`);
+        } else {
+          lines.push(`- ${CATEGORY_LABEL[cat]}`);
+          for (const row of rows) lines.push(`  - ${row}`);
+        }
       }
       lines.push("");
     }

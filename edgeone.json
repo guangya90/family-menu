@@ -5,9 +5,7 @@
   "outputDirectory": ".next",
   "nodeVersion": "22.11.0",
   "cloudFunctions": {
-    "nodejs": {
-      "externalNodeModules": ["pg", "nodemailer"],
-      "maxDuration": 60
-    }
+    "externalNodeModules": ["pg", "nodemailer"],
+    "maxDuration": 60
   }
 }
